@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_HOST, CONF_PORT, Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.const import CONF_HOST, CONF_PORT, EVENT_HOMEASSISTANT_STOP, Platform
+from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
@@ -65,6 +65,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: Cp750ConfigEntry) -> boo
     coordinator = Cp750Coordinator(hass, entry, client, snmp_client)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
+
+    async def _async_close_on_stop(_event: Event) -> None:
+        """Say goodbye to the unit when Home Assistant stops.
+
+        Home Assistant does not unload config entries when it stops. Without
+        this the session on the CP750 (which allows only 20) would only end
+        when the process exits, instead of with a proper "exit".
+        """
+        await client.disconnect()
+
+    entry.async_on_unload(hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, _async_close_on_stop))
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     if coordinator.data.reachable:

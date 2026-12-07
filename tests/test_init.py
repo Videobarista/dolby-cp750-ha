@@ -18,7 +18,7 @@ from custom_components.dolby_cp750.const import (
     OID_RELAY_STATUS,
 )
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP, STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -409,3 +409,23 @@ async def test_options_change_reloads(
 
     assert mock_config_entry.state is ConfigEntryState.LOADED
     assert mock_config_entry.runtime_data.update_interval == timedelta(seconds=15)
+
+
+async def test_session_closed_when_home_assistant_stops(
+    hass: HomeAssistant,
+    fake_unit: FakeCp750,
+    fake_agent: FakeSnmpAgent,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Stopping Home Assistant ends the session with exit, although the entry stays loaded."""
+    await setup_integration(hass, mock_config_entry)
+    client = mock_config_entry.runtime_data.client
+    assert client.connected
+    fake_unit.received.clear()
+
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+    await hass.async_block_till_done()
+
+    assert fake_unit.received == ["exit"]
+    assert not client.connected
+    assert mock_config_entry.state is ConfigEntryState.LOADED

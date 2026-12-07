@@ -12,7 +12,7 @@
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Videobarista&repository=dolby-cp750-ha&category=integration)
 
-> **Note:** this is version 1.2.0, built from the Dolby documentation; it still has to be tested on a real CP750.
+> **Note:** this is version 1.2.1, built from the Dolby documentation; it still has to be tested on a real CP750.
 
 Control a **Dolby CP750** digital cinema processor from Home Assistant: fader, mute,
 input selection, decode modes and fader presets over the CP750's ASCII control
@@ -65,7 +65,9 @@ The device shows the firmware version and serial number of the unit.
 
 - **Control** uses the ASCII protocol on TCP port **61408** (CP750 manual, section 7.2).
   The integration keeps one connection open, because the CP750 allows 20 TCP sessions and
-  drops the oldest one when a 21st connects. Fader, mute and input are read every 5 seconds
+  drops the oldest one when a 21st connects. It closes that session with `exit` when the
+  entry is unloaded or reloaded, when Home Assistant stops, and before it reconnects after
+  an error, so it never holds more than one. Fader, mute and input are read every 5 seconds
   (adjustable); settings such as presets, delays and decode modes are read once a minute.
   Only the settings of enabled entities are read.
 - **Status** comes from the CP750 SNMP agent (UDP port 161, community `public` by default),
