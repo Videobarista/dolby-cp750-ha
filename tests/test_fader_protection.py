@@ -235,3 +235,23 @@ async def test_dialnorm_without_dolby_digital(hass: HomeAssistant, fake_unit: Fa
     await setup_integration(hass, _entry())
 
     assert hass.states.get("switch.dolby_cp750_dialnorm_digital_2").state == "unknown"
+
+
+@pytest.mark.parametrize("reported", ["-50", "250", "loud", "9" * 5000])
+async def test_unusable_fader_value_from_unit(
+    hass: HomeAssistant, fake_unit: FakeCp750, mock_config_entry: MockConfigEntry, reported: str
+) -> None:
+    """A fader value outside 0-100 is shown as unknown and never used as ramp start."""
+    await setup_integration(hass, mock_config_entry)
+    fake_unit.params["cp750.sys.fader"] = (reported, _range(0, 100))
+    await mock_config_entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    assert hass.states.get(FADER).state == "unknown"
+    assert hass.states.get(FADER_LEVEL).state == "unknown"
+    assert "volume_level" not in hass.states.get(MEDIA_PLAYER).attributes
+
+    fake_unit.received.clear()
+    await _call(hass, "media_player", "volume_set", MEDIA_PLAYER, volume_level=0.9)
+    await _call(hass, "media_player", "volume_up", MEDIA_PLAYER)
+    assert _fader_writes(fake_unit) == []

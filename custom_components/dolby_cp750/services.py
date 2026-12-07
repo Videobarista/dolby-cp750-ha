@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 import voluptuous as vol
@@ -22,8 +23,8 @@ from homeassistant.exceptions import (
 )
 from homeassistant.helpers import config_validation as cv
 
-from .api import Cp750Error
-from .const import DOMAIN
+from .api import MAX_COMMAND_LENGTH, Cp750Error
+from .const import DESTRUCTIVE_KEYS, DOMAIN, FADER_MAX, KEY_FADER, KEY_FADER_DELTA, PRESET_INPUTS
 
 if TYPE_CHECKING:
     from . import Cp750ConfigEntry
@@ -31,11 +32,23 @@ if TYPE_CHECKING:
 SERVICE_SEND_COMMAND = "send_command"
 ATTR_CONFIG_ENTRY_ID = "config_entry_id"
 ATTR_COMMAND = "command"
+ATTR_ALLOW_DESTRUCTIVE = "allow_destructive"
+
+# Fader commands go through the fader protection instead of straight to the unit.
+FADER_KEYS = frozenset(
+    {
+        KEY_FADER,
+        KEY_FADER_DELTA,
+        *(f"cp750.sys.fader_preset_{suffix}" for suffix in PRESET_INPUTS),
+    }
+)
+_FADER_ARGUMENT = re.compile(r"-?\d{1,3}")
 
 SEND_COMMAND_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_CONFIG_ENTRY_ID): cv.string,
-        vol.Required(ATTR_COMMAND): cv.string,
+        vol.Required(ATTR_COMMAND): vol.All(cv.string, vol.Length(max=MAX_COMMAND_LENGTH)),
+        vol.Optional(ATTR_ALLOW_DESTRUCTIVE, default=False): cv.boolean,
     }
 )
 
@@ -58,11 +71,25 @@ def _get_entry(hass: HomeAssistant, entry_id: str) -> Cp750ConfigEntry:
     return entry
 
 
+def _fader_value(key: str, argument: str) -> int:
+    """Return the number of a fader command, or raise a validation error."""
+    low = -FADER_MAX if key == KEY_FADER_DELTA else 0
+    if _FADER_ARGUMENT.fullmatch(argument) and low <= int(argument) <= FADER_MAX:
+        return int(argument)
+    raise ServiceValidationError(
+        translation_domain=DOMAIN,
+        translation_key="invalid_fader_value",
+        translation_placeholders={"parameter": key, "minimum": str(low), "maximum": str(FADER_MAX)},
+    )
+
+
 async def _async_send_command(call: ServiceCall) -> ServiceResponse:
     """Send one raw command line to the unit and return the reply lines.
 
     Raw commands can change network settings or restart the unit, so only
     administrators (and automations, which have no user) may use this action.
+    Commands that reset, restart or re-address the unit also need
+    ``allow_destructive``, and fader commands keep to the fader protection.
     """
     if call.context.user_id:
         user = await call.hass.auth.async_get_user(call.context.user_id)
@@ -78,8 +105,26 @@ async def _async_send_command(call: ServiceCall) -> ServiceResponse:
             translation_domain=DOMAIN,
             translation_key="invalid_command",
         )
+
+    key, _, argument = command.partition(" ")
+    key = key.lower()
+    argument = argument.strip()
+    if argument != "?" and key in DESTRUCTIVE_KEYS and not call.data[ATTR_ALLOW_DESTRUCTIVE]:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="destructive_command",
+            translation_placeholders={"parameter": key},
+        )
+    fader_value = (
+        _fader_value(key, argument) if argument not in ("", "?") and key in FADER_KEYS else None
+    )
+
+    coordinator = entry.runtime_data
     try:
-        lines = await entry.runtime_data.async_send_raw(command)
+        if fader_value is not None:
+            lines = await coordinator.async_send_fader_command(key, fader_value)
+        else:
+            lines = await coordinator.async_send_raw(command)
     except Cp750Error as err:
         raise HomeAssistantError(
             translation_domain=DOMAIN,

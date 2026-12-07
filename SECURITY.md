@@ -6,8 +6,8 @@ Only the latest release receives fixes.
 
 | Version | Supported |
 | ------- | --------- |
-| 1.1.x   | Yes       |
-| 1.0.x   | No        |
+| 1.2.x   | Yes       |
+| < 1.2   | No        |
 
 ## Reporting a vulnerability
 
@@ -20,11 +20,14 @@ You can expect a first reply within a week.
 ## Deployment notes
 
 - The CP750 ASCII control port (TCP 61408) has no authentication: anyone who can reach it
-  can change the fader, mute and input. Keep the projection network separate from guest
-  and office networks.
-- SNMP v1/v2c sends the community string in clear text. The integration only reads; use a
-  read-only community.
-- The `dolby_cp750.send_command` action can send any protocol command, including network
-  settings and a reboot. Only Home Assistant administrators may call it; automations and
-  scripts can use it too, so keep that in mind when you write them.
-- Diagnostics downloads redact the serial number and the SNMP community.
+  can change the fader, reset the unit or load new firmware. Keep the CP750 in a separate
+  projection VLAN and allow port 61408 only from Home Assistant, the cinema server and the
+  setup laptop. See the Security section of the README for the full network advice.
+- SNMP v1/v2c sends the community string in clear text. The integration only reads (GET and
+  GETNEXT, never SET); allow UDP 161 only from Home Assistant.
+- The integration opens no ports and needs no internet access.
+- The `dolby_cp750.send_command` action is limited to Home Assistant administrators (and
+  automations). Commands that reset, restart or re-address the unit need
+  `allow_destructive: true`, and fader commands keep to the fader protection.
+- Diagnostics downloads redact the address, serial number, SNMP community, network settings,
+  asset tag and MAC addresses.

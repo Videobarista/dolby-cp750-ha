@@ -10,3 +10,8 @@ send_command:
       example: "cp750.sys.fader ?"
       selector:
         text:
+    allow_destructive:
+      required: false
+      default: false
+      selector:
+        boolean:

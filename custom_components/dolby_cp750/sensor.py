@@ -32,7 +32,7 @@ from .const import (
 )
 from .coordinator import Cp750Coordinator
 from .entity import Cp750Entity, Cp750ProtocolEntity, Cp750SnmpEntity
-from .fader import fader_to_db
+from .fader import fader_to_db, parse_fader
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -157,13 +157,8 @@ class Cp750FaderLevelSensor(Cp750ProtocolEntity, SensorEntity):
     @property
     def native_value(self) -> float | None:
         """Return the output level in dB."""
-        raw = self.raw_value
-        if raw is None:
-            return None
-        try:
-            return fader_to_db(int(raw))
-        except ValueError:
-            return None
+        value = parse_fader(self.raw_value)
+        return None if value is None else fader_to_db(value)
 
 
 class Cp750SnmpSensor(Cp750SnmpEntity, SensorEntity):

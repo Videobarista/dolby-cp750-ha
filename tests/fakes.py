@@ -16,6 +16,7 @@ from custom_components.dolby_cp750 import snmp
 
 VERSION = "1.2.8.3"
 SERIAL = "123456"
+IP_SETTING = "192.0.2.10 255.255.255.128 192.0.2.1 off cp750-auditorium-1"
 
 DECODE = ("4_discrete_sur", "auto", "lr_discrete", "prologic", "prologic_2", "surround_ex")
 INPUT_MODES = ("analog", "dig_1", "dig_2", "dig_3", "dig_4", "mic", "non_sync")
@@ -40,6 +41,7 @@ def default_parameters() -> dict[str, tuple[str, Callable[[str], bool]]]:
     params: dict[str, tuple[str, Callable[[str], bool]]] = {
         "cp750.sysinfo.version": (VERSION, lambda _: False),
         "cp750.sys.serial_number": (SERIAL, lambda _: False),
+        "cp750.sys.ip_setting": (IP_SETTING, lambda _: False),
         "cp750.sys.fader": ("70", _range(0, 100)),
         "cp750.sys.mute": ("0", _range(0, 1)),
         "cp750.sys.input_mode": ("dig_1", _one_of(*INPUT_MODES, "last")),

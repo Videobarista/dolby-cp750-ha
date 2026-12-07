@@ -298,3 +298,68 @@ async def test_user_flow_finds_line_ending(
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_LINE_ENDING] == "crlf"
     assert result["data"][CONF_SERIAL] == SERIAL
+
+
+@pytest.mark.parametrize(
+    ("changes", "errors"),
+    [
+        ({CONF_HOST: "http://192.0.2.10"}, {CONF_HOST: "invalid_host"}),
+        ({CONF_HOST: "192.0.2.10:61408"}, {CONF_HOST: "invalid_host"}),
+        ({CONF_HOST: "cp750 auditorium 1"}, {CONF_HOST: "invalid_host"}),
+        ({CONF_HOST: "-cp750.local"}, {CONF_HOST: "invalid_host"}),
+        ({CONF_HOST: "a" * 254}, {CONF_HOST: "invalid_host"}),
+        ({CONF_SNMP_COMMUNITY: "pub lic"}, {CONF_SNMP_COMMUNITY: "invalid_community"}),
+        ({CONF_SNMP_COMMUNITY: "café"}, {CONF_SNMP_COMMUNITY: "invalid_community"}),
+        ({CONF_SNMP_COMMUNITY: "x" * 65}, {CONF_SNMP_COMMUNITY: "invalid_community"}),
+    ],
+)
+async def test_user_flow_invalid_input(
+    hass: HomeAssistant,
+    fake_unit: FakeCp750,
+    fake_agent: FakeSnmpAgent,
+    changes: dict[str, str],
+    errors: dict[str, str],
+) -> None:
+    """Free text fields are checked before anything is sent to the network."""
+    flow_id = await _start(hass)
+    result = await hass.config_entries.flow.async_configure(flow_id, {**USER_INPUT, **changes})
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == errors
+    assert fake_unit.connections == 0
+    assert fake_agent.requests == []
+
+    result = await hass.config_entries.flow.async_configure(flow_id, USER_INPUT)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+@pytest.mark.parametrize("host", ["cp750.local", "CP750_Auditorium1", "2001:db8::10", "cp750."])
+async def test_user_flow_valid_hosts(
+    hass: HomeAssistant, fake_unit: FakeCp750, fake_agent: FakeSnmpAgent, host: str
+) -> None:
+    """Host names and IPv6 addresses are accepted."""
+    flow_id = await _start(hass)
+    result = await hass.config_entries.flow.async_configure(
+        flow_id, {**USER_INPUT, CONF_HOST: host}
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_HOST] == host
+
+
+async def test_reconfigure_flow_invalid_host(
+    hass: HomeAssistant,
+    fake_unit: FakeCp750,
+    fake_agent: FakeSnmpAgent,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Reconfigure checks the address the same way."""
+    mock_config_entry.add_to_hass(hass)
+    result = await mock_config_entry.start_reconfigure_flow(hass)
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**USER_INPUT, CONF_HOST: "https://cp750.local/"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_HOST: "invalid_host"}
+    assert mock_config_entry.data[CONF_HOST] == HOST

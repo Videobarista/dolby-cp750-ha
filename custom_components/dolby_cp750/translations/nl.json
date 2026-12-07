@@ -14,7 +14,7 @@
           "host": "IP-adres of hostnaam van de CP750.",
           "port": "TCP-poort van de ASCII-besturing. De CP750 gebruikt 61408.",
           "snmp_enabled": "Lees de statusobjecten van de CP750-MIB via SNMP (UDP-poort 161).",
-          "snmp_community": "Leescommunity van de SNMP-agent, meestal public."
+          "snmp_community": "Leescommunity van de SNMP-agent, meestal public. SNMP stuurt die als platte tekst, het is dus geen wachtwoord."
         }
       },
       "reconfigure": {
@@ -30,7 +30,7 @@
           "host": "IP-adres of hostnaam van de CP750.",
           "port": "TCP-poort van de ASCII-besturing. De CP750 gebruikt 61408.",
           "snmp_enabled": "Lees de statusobjecten van de CP750-MIB via SNMP (UDP-poort 161).",
-          "snmp_community": "Leescommunity van de SNMP-agent, meestal public."
+          "snmp_community": "Leescommunity van de SNMP-agent, meestal public. SNMP stuurt die als platte tekst, het is dus geen wachtwoord."
         }
       }
     },
@@ -38,7 +38,9 @@
       "cannot_connect": "Kan geen verbinding maken. Controleer het adres en of de CP750 aan staat.",
       "not_cp750": "Er antwoordt iets op deze poort, maar niet als een CP750 (regeleinden LF, CRLF en CR geprobeerd).",
       "snmp_cannot_connect": "De CP750 antwoordt op de besturingspoort, maar niet op SNMP. Controleer de community of zet SNMP uit.",
-      "unknown": "Onverwachte fout, zie het Home Assistant-logboek."
+      "unknown": "Onverwachte fout, zie het Home Assistant-logboek.",
+      "invalid_host": "Vul een IP-adres of hostnaam in, zonder http:// of poortnummer.",
+      "invalid_community": "De community is maximaal 64 afdrukbare ASCII-tekens, zonder spaties."
     },
     "abort": {
       "already_configured": "Deze CP750 is al ingesteld.",
@@ -454,16 +456,22 @@
       "message": "{name} is niet geladen."
     },
     "invalid_command": {
-      "message": "Een commando is één regel afdrukbare ASCII-tekst."
+      "message": "Een commando is één regel van maximaal 256 afdrukbare ASCII-tekens."
     },
     "command_failed": {
       "message": "Het commando naar {name} sturen is mislukt: {error}"
+    },
+    "destructive_command": {
+      "message": "{parameter} kan de CP750 resetten, herstarten of een ander adres geven. Roep de actie aan met allow_destructive: true om het te sturen."
+    },
+    "invalid_fader_value": {
+      "message": "{parameter} heeft een heel getal van {minimum} tot {maximum} nodig."
     }
   },
   "services": {
     "send_command": {
       "name": "Commando sturen",
-      "description": "Stuurt één regel van het CP750 ASCII-protocol en geeft de antwoordregels terug. Handig om te testen en voor instellingen zonder entiteit.",
+      "description": "Stuurt één regel van het CP750 ASCII-protocol en geeft de antwoordregels terug. Handig om te testen en voor instellingen zonder entiteit. Fadercommando's houden zich aan de faderbeveiliging; commando's die het apparaat resetten, herstarten of een ander adres geven, hebben Destructieve commando's toestaan nodig.",
       "fields": {
         "config_entry_id": {
           "name": "CP750",
@@ -472,6 +480,10 @@
         "command": {
           "name": "Commando",
           "description": "Een parameter met een waarde of een vraagteken, of een woordcommando zoals status of help."
+        },
+        "allow_destructive": {
+          "name": "Destructieve commando's toestaan",
+          "description": "Stuur ook commando's die de instellingen resetten, het apparaat herstarten, de netwerkinstellingen wijzigen, het logboek wissen of de volledige commandoset vrijgeven."
         }
       }
     }

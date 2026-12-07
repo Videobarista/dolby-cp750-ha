@@ -386,3 +386,95 @@ async def test_walk_stops_on_repeated_oid() -> None:
 
     rows = await _client(_scripted(_script)).walk(ROOT)
     assert rows == [(f"{ROOT}.2.6.0", 70)]
+
+
+@pytest.mark.parametrize(
+    ("tag", "body"),
+    [
+        (0x02, b"\x01" * 6),  # INTEGER longer than five octets
+        (0x02, b"\x00\x80\x00\x00\x00"),  # INTEGER above 2^31 - 1
+        (0x43, b"\x01\x00\x00\x00\x00"),  # TimeTicks above 2^32 - 1
+        (0x43, b"\xff" * 64),  # an absurd uptime
+        (0x41, b"\x00" * 6),  # Counter32 longer than five octets
+        (0x46, b"\x01" + b"\x00" * 8),  # Counter64 above 2^64 - 1
+        (0x40, b"\x01\x02\x03"),  # IpAddress that is not four octets
+    ],
+)
+def test_decode_rejects_out_of_range_values(tag: int, body: bytes) -> None:
+    """Numbers outside the SNMP ranges raise SnmpError instead of crashing later."""
+    with pytest.raises(SnmpError):
+        snmp._decode_value(tag, body)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"\x2b" + b"\x81" * 700 + b"\x01",  # more than 128 sub-identifiers
+        b"\x2b\x90\x80\x80\x80\x00",  # sub-identifier of 2^32
+        b"\x2b" + b"\xff" * 10 + b"\x7f",  # a sub-identifier that keeps growing
+    ],
+)
+def test_decode_rejects_oversized_oids(body: bytes) -> None:
+    """OIDs and sub-identifiers beyond what SNMP allows raise SnmpError."""
+    with pytest.raises(SnmpError):
+        snmp.decode_oid(body)
+
+
+def test_decode_rejects_out_of_range_request_id() -> None:
+    """Header fields are Integer32 as well."""
+    data = bytearray(GET_SYS_DESCR_V1)
+    # Request ID 1 (02 01 01) becomes a nine-octet INTEGER; fix the lengths around it.
+    index = data.index(bytes.fromhex("020101"))
+    data[index : index + 3] = bytes.fromhex("020901") + b"\x00" * 8
+    data[1] += 8
+    data[data.index(0xA0) + 1] += 8
+    with pytest.raises(SnmpError):
+        snmp.decode_message(bytes(data))
+
+
+async def test_absurd_uptime_datagram_is_ignored() -> None:
+    """A reply with an out-of-range value is dropped, so the request times out cleanly."""
+
+    def _script(protocol: Any, data: bytes) -> None:
+        request = snmp.decode_message(data)
+        protocol.datagram_received(
+            snmp.encode_message(
+                version=request.version,
+                community=request.community,
+                pdu_type=snmp.PDU_RESPONSE,
+                request_id=request.request_id,
+                varbinds=[("1.3.6.1.2.1.1.3.0", TimeTicks(2**512))],
+            ),
+            ("192.0.2.10", 161),
+        )
+
+    with pytest.raises(SnmpTimeoutError):
+        await _client(_scripted(_script)).get(["1.3.6.1.2.1.1.3.0"])
+
+
+async def test_walk_stops_when_agent_goes_backwards() -> None:
+    """An agent that answers with a lower OID does not keep the walk going."""
+
+    def _script(protocol: Any, data: bytes) -> None:
+        request = snmp.decode_message(data)
+        asked = request.varbinds[0][0]
+        answer = f"{ROOT}.2.6.0" if asked == ROOT else f"{ROOT}.2.5.0"
+        protocol.datagram_received(
+            snmp.encode_message(
+                version=request.version,
+                community=request.community,
+                pdu_type=snmp.PDU_RESPONSE,
+                request_id=request.request_id,
+                varbinds=[(answer, 1)],
+            ),
+            ("192.0.2.10", 161),
+        )
+
+    rows = await _client(_scripted(_script)).walk(ROOT)
+    assert rows == [(f"{ROOT}.2.6.0", 1)]
+
+
+def test_as_text_removes_control_characters() -> None:
+    """SNMP strings are reduced to printable ASCII."""
+    assert snmp.as_text(b"dig_1\x1b[0m\x00\x07") == "dig_1[0m"
+    assert snmp.as_text(b"10\t55\t00") == "10 55 00"

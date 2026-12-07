@@ -30,6 +30,7 @@ from .const import (
     FADER_MAX,
     FAST_KEYS,
     KEY_FADER,
+    KEY_FADER_DELTA,
     KEY_INPUT_MODE,
     KEY_MUTE,
     MANUFACTURER,
@@ -41,6 +42,8 @@ from .const import (
     SLOW_POLL_INTERVAL,
     SNMP_STATUS_OIDS,
 )
+from .fader import parse_fader
+from .sanitize import mask_serial
 from .snmp import NoValue, SnmpClient, SnmpError, TimeTicks, as_text
 
 if TYPE_CHECKING:
@@ -190,8 +193,8 @@ class Cp750Coordinator(DataUpdateCoordinator[Cp750Data]):
                     "serial number %s; it will not be controlled until the address is "
                     "corrected with Reconfigure",
                     self.client.host,
-                    identity.serial,
-                    expected,
+                    mask_serial(identity.serial),
+                    mask_serial(expected),
                 )
             self._wrong_device = True
             return
@@ -358,12 +361,20 @@ class Cp750Coordinator(DataUpdateCoordinator[Cp750Data]):
         return reported[key]
 
     async def _async_read_fader(self) -> int | None:
-        """Read the current fader value from the unit."""
+        """Read the current fader value from the unit.
+
+        A value outside 0-100 counts as unknown, so a misbehaving unit cannot
+        steer the fader protection.
+        """
         try:
-            return int(await self.client.query(KEY_FADER))
-        except (Cp750Error, ValueError) as err:
+            raw = await self.client.query(KEY_FADER)
+        except Cp750Error as err:
             _LOGGER.debug("Could not read the fader of %s: %s", self.client.host, err)
             return None
+        value = parse_fader(raw)
+        if value is None:
+            _LOGGER.debug("Ignoring fader value %r from %s", raw[:20], self.client.host)
+        return value
 
     async def async_set_fader(self, target: int, current: int | None = None) -> None:
         """Move the main fader, never above the maximum set in the options.
@@ -411,6 +422,26 @@ class Cp750Coordinator(DataUpdateCoordinator[Cp750Data]):
         lines = await self.client.send_raw(command)
         await self.async_request_refresh()
         return lines
+
+    async def async_send_fader_command(self, key: str, value: int) -> list[str]:
+        """Run a fader command of the ``send_command`` action through the fader protection.
+
+        The main fader and ``fader_delta`` keep to the maximum and the ramp, like
+        the fader entity; a fader preset is capped at the maximum. Returns the
+        reply line with the value the unit reports. Errors are raised.
+        """
+        if self._wrong_device:
+            raise Cp750ConnectionError("A different CP750 answers at this address")
+        if key == KEY_FADER_DELTA:
+            await self.async_step_fader(value)
+            key = KEY_FADER
+        elif key == KEY_FADER:
+            await self.async_set_fader(value)
+        else:
+            await self.client.set(key, max(0, min(value, self.max_fader)))
+        reported = await self.client.query(key)
+        await self.async_request_refresh()
+        return [f"{key} {reported}"]
 
 
 def _plain(value: Any) -> int | str | None:

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+import ipaddress
 import logging
+import re
 from typing import Any
 
 import voluptuous as vol
@@ -18,6 +20,9 @@ from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
 )
 
 from .api import LINE_ENDINGS, Cp750Client, Cp750ConnectionError, Cp750Identity, Cp750TimeoutError
@@ -51,9 +56,19 @@ USER_SCHEMA = vol.Schema(
         vol.Required(CONF_HOST): str,
         vol.Required(CONF_PORT, default=DEFAULT_PORT): cv.port,
         vol.Required(CONF_SNMP_ENABLED, default=True): bool,
-        vol.Optional(CONF_SNMP_COMMUNITY, default=DEFAULT_SNMP_COMMUNITY): str,
+        vol.Optional(CONF_SNMP_COMMUNITY, default=DEFAULT_SNMP_COMMUNITY): TextSelector(
+            TextSelectorConfig(type=TextSelectorType.PASSWORD)
+        ),
     }
 )
+
+# A host is an IP address or a DNS name (labels of letters, digits, hyphens and,
+# for local names, underscores). Anything else, such as a URL or an address
+# with a port, is refused before a connection is made.
+_HOST_LABEL = r"(?!-)[A-Za-z0-9_-]{1,63}(?<!-)"
+_HOSTNAME = re.compile(rf"{_HOST_LABEL}(?:\.{_HOST_LABEL})*\.?")
+# SNMP communities are sent as plain text; printable ASCII keeps them encodable.
+_COMMUNITY = re.compile(r"[\x21-\x7e]{1,64}")
 
 OPTIONS_SCHEMA = vol.Schema(
     {
@@ -72,6 +87,28 @@ OPTIONS_SCHEMA = vol.Schema(
         vol.Required(CONF_FADER_RAMP, default=DEFAULT_FADER_RAMP): BooleanSelector(),
     }
 )
+
+
+def _valid_host(host: str) -> bool:
+    """Return True for an IP address or a valid host name."""
+    if not host or len(host) > 253:
+        return False
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return _HOSTNAME.fullmatch(host) is not None
+    return True
+
+
+def _input_errors(user_input: Mapping[str, Any]) -> dict[str, str]:
+    """Check the free text fields before anything is sent to the network."""
+    errors: dict[str, str] = {}
+    if not _valid_host(user_input[CONF_HOST]):
+        errors[CONF_HOST] = "invalid_host"
+    community = user_input.get(CONF_SNMP_COMMUNITY)
+    if community and not _COMMUNITY.fullmatch(community):
+        errors[CONF_SNMP_COMMUNITY] = "invalid_community"
+    return errors
 
 
 class CannotConnect(Exception):
@@ -184,6 +221,9 @@ class Cp750ConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def _async_try(self, user_input: dict[str, Any], errors: dict[str, str]) -> _Unit | None:
         """Validate the input; fill ``errors`` and return None on failure."""
+        errors.update(_input_errors(user_input))
+        if errors:
+            return None
         try:
             return await _async_validate(user_input)
         except CannotConnect:

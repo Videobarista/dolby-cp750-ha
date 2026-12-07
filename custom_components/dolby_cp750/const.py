@@ -55,6 +55,8 @@ KEY_INPUT_MODE: Final = "cp750.sys.input_mode"
 KEY_POWER_ON_INPUT: Final = "cp750.sys.power_on_input"
 KEY_NON_SYNC_FORMAT: Final = "cp750.sys.non_sync_format"
 KEY_SURROUND_DELAY: Final = "cp750.sys.surround_delay"
+KEY_FADER_DELTA: Final = "cp750.ctrl.fader_delta"
+KEY_IP_SETTING: Final = "cp750.sys.ip_setting"
 
 # Read on every poll; everything else is read at SLOW_POLL_INTERVAL.
 FAST_KEYS: Final = (KEY_FADER, KEY_MUTE, KEY_INPUT_MODE)
@@ -85,6 +87,17 @@ PRESET_INPUTS: Final = {
     "m": "mic",
     "n": "non_sync",
 }
+
+# Raw commands that reset, restart or re-address the unit, erase its log or
+# unlock the full command set. The send_command action only sends them when it
+# is called with allow_destructive: true. Queries ("?") are always allowed.
+DESTRUCTIVE_KEYS: Final = (
+    "cp750.ctrl.default_params",
+    "cp750.ctrl.reboot",
+    "cp750.ctrl.log_erase",
+    KEY_IP_SETTING,
+    "cp750.sys.full_ascii_ctrl",
+)
 
 # Two-channel decode modes that can be set. The unit can also report "n_a"
 # and "invalid", which are states and not choices.
@@ -119,6 +132,10 @@ OID_CP750_ROOT: Final = "1.3.6.1.4.1.6729.2.1.1.1.2"
 _STATUS: Final = f"{OID_CP750_ROOT}.2"
 
 OID_SERIAL: Final = f"{OID_CP750_ROOT}.1.1.0"
+# Free customer label (cp750AssetTag), often the name of the auditorium.
+OID_ASSET_TAG: Final = f"{OID_CP750_ROOT}.1.2.0"
+# Objects that diagnostics never show.
+REDACTED_OIDS: Final = (OID_SERIAL, OID_ASSET_TAG)
 OID_DIGITAL_VALID: Final = {n: f"{_STATUS}.{n}.0" for n in (1, 2, 3, 4)}
 OID_INPUT_SELECTION: Final = f"{_STATUS}.5.0"
 OID_FADER_LEVEL: Final = f"{_STATUS}.6.0"

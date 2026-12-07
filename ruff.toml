@@ -13,8 +13,9 @@ select = [
 ]
 
 [lint.per-file-ignores]
-# pytest tests are written with plain assert statements.
-"tests/*" = ["S101"]
+# pytest tests are written with plain assert statements, and the fuzz tests use a
+# seeded, non-cryptographic random generator on purpose.
+"tests/*" = ["S101", "S311"]
 
 [lint.isort]
 force-sort-within-sections = true

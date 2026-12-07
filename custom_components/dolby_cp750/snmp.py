@@ -3,6 +3,11 @@
 Only what the integration needs is implemented: BER encoding of requests,
 decoding of responses, and one UDP exchange per request. Doing this here keeps
 the integration free of extra requirements.
+
+Responses are treated as untrusted input: every length is checked against the
+datagram, numbers and OIDs must stay within the sizes SNMP allows (RFC 2578),
+and anything else raises SnmpError, so a broken or forged datagram is ignored
+instead of crashing a poll.
 """
 
 from __future__ import annotations
@@ -14,6 +19,8 @@ from enum import Enum
 import logging
 import secrets
 from typing import Any
+
+from .sanitize import clean_text
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -46,6 +53,15 @@ PDU_GET_NEXT = 0xA1
 PDU_RESPONSE = 0xA2
 
 _ERROR_NO_SUCH_NAME = 2
+
+# Size limits for decoded values (RFC 2578): Integer32 is signed 32-bit,
+# Counter32, Gauge32 and TimeTicks are unsigned 32-bit, Counter64 is unsigned
+# 64-bit, and an OID has at most 128 sub-identifiers of 32 bits each.
+_INT32_MIN = -(2**31)
+_INT32_MAX = 2**31 - 1
+_UINT32_MAX = 2**32 - 1
+_UINT64_MAX = 2**64 - 1
+_MAX_OID_OCTETS = 128 * 5
 
 
 class SnmpError(Exception):
@@ -206,10 +222,15 @@ def decode_oid(body: bytes) -> str:
     """Decode the content octets of an OID."""
     if not body:
         raise SnmpError("Empty OID")
+    if len(body) > _MAX_OID_OCTETS:
+        raise SnmpError("OID too long in SNMP message")
     values: list[int] = []
     current = 0
     for byte in body:
         current = (current << 7) | (byte & 0x7F)
+        if current > _UINT32_MAX + 80:
+            # The first sub-identifier holds 40 * X + Y, all others at most 2^32 - 1.
+            raise SnmpError("OID sub-identifier too large in SNMP message")
         if not byte & 0x80:
             values.append(current)
             current = 0
@@ -222,12 +243,38 @@ def decode_oid(body: bytes) -> str:
         arcs = [1, first - 40]
     else:
         arcs = [2, first - 80]
+    if any(arc > _UINT32_MAX for arc in values[1:]):
+        raise SnmpError("OID sub-identifier too large in SNMP message")
     return ".".join(str(arc) for arc in arcs + values[1:])
+
+
+def _decode_integer(body: bytes) -> int:
+    """Decode an Integer32; an empty body counts as 0."""
+    if len(body) > 5:
+        raise SnmpError("INTEGER too long in SNMP message")
+    value = int.from_bytes(body, "big", signed=True) if body else 0
+    if not _INT32_MIN <= value <= _INT32_MAX:
+        raise SnmpError("INTEGER out of range in SNMP message")
+    return value
+
+
+def _decode_unsigned(body: bytes, maximum: int) -> int:
+    """Decode an unsigned number of at most ``maximum``.
+
+    Read as unsigned even without the leading zero octet, since some agents
+    leave it out.
+    """
+    if len(body) > (maximum.bit_length() + 7) // 8 + 1:
+        raise SnmpError("Number too long in SNMP message")
+    value = int.from_bytes(body, "big")
+    if value > maximum:
+        raise SnmpError("Number out of range in SNMP message")
+    return value
 
 
 def _decode_value(tag: int, body: bytes) -> Any:
     if tag == _INTEGER:
-        return int.from_bytes(body, "big", signed=True) if body else 0
+        return _decode_integer(body)
     if tag in (_OCTET_STRING, _OPAQUE):
         return bytes(body)
     if tag == _NULL:
@@ -235,11 +282,15 @@ def _decode_value(tag: int, body: bytes) -> Any:
     if tag == _OID:
         return decode_oid(body)
     if tag == _IP_ADDRESS:
+        if len(body) != 4:
+            raise SnmpError("Invalid IpAddress in SNMP message")
         return ".".join(str(byte) for byte in body)
     if tag == _TIMETICKS:
-        return TimeTicks(int.from_bytes(body, "big"))
-    if tag in (_COUNTER32, _GAUGE32, _COUNTER64):
-        return int.from_bytes(body, "big")
+        return TimeTicks(_decode_unsigned(body, _UINT32_MAX))
+    if tag in (_COUNTER32, _GAUGE32):
+        return _decode_unsigned(body, _UINT32_MAX)
+    if tag == _COUNTER64:
+        return _decode_unsigned(body, _UINT64_MAX)
     if tag in (_NO_SUCH_OBJECT, _NO_SUCH_INSTANCE, _END_OF_MIB_VIEW):
         return NoValue(tag)
     raise SnmpError(f"Unsupported SNMP value type 0x{tag:02x}")
@@ -274,28 +325,33 @@ def decode_message(data: bytes) -> SnmpMessage:
         varbinds.append((decode_oid(oid_raw), _decode_value(tag, value_raw)))
 
     return SnmpMessage(
-        version=int.from_bytes(version_raw, "big", signed=True),
+        version=_decode_integer(version_raw),
         community=community_raw.decode("latin-1"),
         pdu_type=pdu_type,
-        request_id=int.from_bytes(request_id_raw, "big", signed=True),
-        error_status=int.from_bytes(error_status_raw, "big", signed=True),
-        error_index=int.from_bytes(error_index_raw, "big", signed=True),
+        request_id=_decode_integer(request_id_raw),
+        error_status=_decode_integer(error_status_raw),
+        error_index=_decode_integer(error_index_raw),
         varbinds=varbinds,
     )
 
 
 def as_text(value: Any) -> str | None:
-    """Return an OCTET STRING value as text (NUL bytes and padding removed)."""
+    """Return an OCTET STRING value as printable text (NUL bytes and padding removed)."""
     if isinstance(value, bytes):
-        return value.decode("ascii", errors="replace").replace("\x00", "").strip()
+        return clean_text(value)
     if isinstance(value, str):
-        return value.strip()
+        return clean_text(value.encode("ascii", errors="replace"))
     return None
 
 
 def oid_in_subtree(oid: str, root: str) -> bool:
     """Return True if ``oid`` lies below ``root``."""
     return oid.startswith(root.rstrip(".") + ".")
+
+
+def _oid_key(oid: str) -> tuple[int, ...]:
+    """Return an OID as a tuple of numbers, for comparing OIDs in order."""
+    return tuple(int(arc) for arc in oid.split("."))
 
 
 # ---------------------------------------------------------------------------
@@ -425,7 +481,13 @@ class SnmpClient:
             if message.error_status or not message.varbinds:
                 break
             oid, value = message.varbinds[0]
-            if isinstance(value, NoValue) or not oid_in_subtree(oid, root) or oid == current:
+            if (
+                isinstance(value, NoValue)
+                or not oid_in_subtree(oid, root)
+                or _oid_key(oid) <= _oid_key(current)
+            ):
+                # The walk is done, or the agent does not move forward (a
+                # broken or hostile agent could otherwise keep it going in a loop).
                 break
             rows.append((oid, value))
             current = oid

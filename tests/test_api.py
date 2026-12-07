@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any
 
 import pytest
@@ -41,6 +42,10 @@ def _client(unit: FakeCp750, **kwargs: Any) -> Cp750Client:
         (b"cp750.sys.time\r\n", ("cp750.sys.time", "")),
         (b"\r\n", None),
         (b"\x00\x00\r\n", None),
+        # Control characters and non-ASCII bytes are removed, tabs become spaces.
+        (b"cp750.sys.input_mode dig_2\x1b[2J\x07\r\n", ("cp750.sys.input_mode", "dig_2[2J")),
+        (b"cp750.sys.fader\t70\r\n", ("cp750.sys.fader", "70")),
+        (b"cp750.sys.mute \xff\xfe1\r\n", ("cp750.sys.mute", "1")),
     ],
 )
 def test_parse_line(raw: bytes, expected: tuple[str, str] | None) -> None:
@@ -423,3 +428,85 @@ async def test_exit_uses_line_ending() -> None:
 
     await client.disconnect()
     assert unit.received == ["exit"]
+
+
+@pytest.mark.parametrize("value", ["x" * 129, "1" * 200])
+async def test_set_rejects_long_values(value: str) -> None:
+    """Values are at most 128 characters."""
+    unit = FakeCp750()
+    with pytest.raises(ValueError):
+        await _client(unit).set("cp750.sys.fader", value)
+    assert unit.received == []
+
+
+@pytest.mark.parametrize("serial", ["12 34", "x" * 65])
+async def test_identify_ignores_unusable_serial(serial: str) -> None:
+    """A serial number that is not a short token is not used as unique ID."""
+    unit = FakeCp750()
+    unit.set_value("cp750.sys.serial_number", serial)
+
+    identity = await _client(unit).identify()
+    assert identity.version == VERSION
+    assert identity.serial is None
+
+
+async def test_identify_cuts_long_version() -> None:
+    """A very long firmware version is cut off."""
+    unit = FakeCp750()
+    unit.set_value("cp750.sysinfo.version", "9" * 500)
+
+    identity = await _client(unit).identify()
+    assert identity.version == "9" * api.MAX_VERSION_LENGTH
+
+
+async def test_serial_number_masked_in_debug_log(caplog: pytest.LogCaptureFixture) -> None:
+    """The debug log shows only the last four characters of the serial number."""
+    with caplog.at_level(logging.DEBUG, logger=api.__name__):
+        await _client(FakeCp750()).identify()
+
+    assert SERIAL not in caplog.text
+    assert f"***{SERIAL[-4:]}" in caplog.text
+
+
+async def test_send_raw_rejects_long_commands() -> None:
+    """Raw commands are at most 256 characters."""
+    unit = FakeCp750()
+    with pytest.raises(ValueError):
+        await _client(unit).send_raw("x" * (api.MAX_COMMAND_LENGTH + 1))
+    assert unit.received == []
+
+
+async def test_send_raw_reply_size_is_capped(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A reply above the size limit is cut off and the connection closed."""
+    monkeypatch.setattr(api, "RAW_MAX_BYTES", 200)
+    unit = FakeCp750()
+    client = _client(unit)
+
+    lines = await client.send_raw("status")
+    assert lines
+    assert sum(len(line) for line in lines) <= 200
+    assert not client.connected
+    # The next request starts on a fresh connection and is not confused by the rest.
+    assert await client.query("cp750.sys.fader") == "70"
+    assert unit.connections == 2
+
+
+async def test_send_raw_line_count_is_capped(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A reply with too many lines is cut off and the connection closed."""
+    monkeypatch.setattr(api, "RAW_MAX_LINES", 3)
+    client = _client(FakeCp750())
+
+    assert len(await client.send_raw("status")) == 3
+    assert not client.connected
+
+
+async def test_flood_of_long_lines_closes_connection() -> None:
+    """A line longer than the limit closes the connection instead of growing memory."""
+    unit = FakeCp750()
+    client = _client(unit)
+    await client.connect()
+    unit.writers[0].send("x" * (api.MAX_LINE_LENGTH + 10_000))
+
+    with pytest.raises(Cp750ConnectionError, match="too long"):
+        await client._readline(1)
+    assert not client.connected

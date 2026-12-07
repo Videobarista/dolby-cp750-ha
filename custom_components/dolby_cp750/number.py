@@ -161,8 +161,14 @@ class Cp750Number(Cp750ProtocolEntity, NumberEntity):
             value = int(raw)
         except ValueError:
             return None
-        scale = self.entity_description.scale
-        return value / scale if scale != 1 else value
+        description = self.entity_description
+        shown = value / description.scale if description.scale != 1 else value
+        # A value outside the range of the setting is not a real reading.
+        if (description.native_min_value is not None and shown < description.native_min_value) or (
+            description.native_max_value is not None and shown > description.native_max_value
+        ):
+            return None
+        return shown
 
     async def async_set_native_value(self, value: float) -> None:
         """Send a new value to the unit."""

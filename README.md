@@ -12,7 +12,7 @@
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Videobarista&repository=dolby-cp750-ha&category=integration)
 
-> **Note:** this is version 1.1.0, built from the Dolby documentation; it still has to be tested on a real CP750 (sorry my CP750 went away during the code write).
+> **Note:** this is version 1.2.0, built from the Dolby documentation; it still has to be tested on a real CP750.
 
 Control a **Dolby CP750** digital cinema processor from Home Assistant: fader, mute,
 input selection, decode modes and fader presets over the CP750's ASCII control
@@ -79,8 +79,9 @@ The device shows the firmware version and serial number of the unit.
 - **Fader protection.** Home Assistant never sets the fader above the maximum from the options,
   and an increase of more than 1.0 goes up in steps of 1.0, so a volume slider dragged to the
   top does not hit the room at once. Lowering the fader is never delayed. This covers the
-  media player, the Fader entity, volume up and automations, not the front panel or
-  `send_command`.
+  media player, the Fader entity, volume up, automations and fader commands sent with
+  `send_command`, not the front panel. When the input changes, the CP750 itself decides the
+  level (fader presets); the integration does not correct it.
 - If a parameter does not answer twice in a row (older firmware), the entities that use it
   become unavailable and one warning is logged.
 
@@ -102,6 +103,18 @@ response_variable: reply
 `reply.lines` then holds for example `["cp750.sys.fader 70"]`. `status` returns every
 parameter, `help` the command list. The integration refreshes its state after the command.
 
+Safeguards:
+
+- Only Home Assistant administrators may call the action (automations and scripts can too).
+- A command is one line of at most 256 printable ASCII characters.
+- `cp750.sys.fader`, `cp750.ctrl.fader_delta` and the fader presets keep to the fader
+  protection: the maximum level from the options and the ramp.
+- Commands that reset the settings (`cp750.ctrl.default_params`), restart the unit
+  (`cp750.ctrl.reboot`), erase its log (`cp750.ctrl.log_erase`), change its network settings
+  (`cp750.sys.ip_setting`) or unlock the full command set (`cp750.sys.full_ascii_ctrl`) are
+  refused unless you add `allow_destructive: true`. Asking for their value with `?` is always
+  allowed.
+
 ### Example: Dolby Surround 7.1 for a feature
 
 ```yaml
@@ -111,6 +124,33 @@ target:
 data:
   option: 4_discrete_sur
 ```
+
+## Security
+
+The CP750 has no login on its control port, and SNMP v1/v2c sends everything in plain text.
+Anyone who can reach TCP port 61408 can change the fader, reset the unit or load new
+firmware, so the network around the unit is the real protection:
+
+- Put the CP750 in a separate projection/AV VLAN, away from office, guest and Wi-Fi networks.
+- Allow TCP 61408 to the CP750 only from Home Assistant, the cinema server or TMS that sends
+  cues, and the laptop with the Dolby setup software (preferably only during maintenance).
+- Allow UDP 161 to the CP750 only from Home Assistant. The integration opens no ports itself:
+  it only connects out to TCP 61408 and UDP 161.
+- Do not give the CP750 internet access.
+- The CP750 accepts 20 control sessions and drops the oldest when a 21st connects; the
+  integration uses one.
+
+Within the integration, everything the unit sends is treated as untrusted, for the case that
+something else on the network answers instead of the CP750:
+
+- Replies are reduced to printable ASCII, a reply line may be at most 64 KB and a raw reply
+  at most 256 KB; SNMP numbers, OIDs and lengths are checked against what SNMP allows.
+- A fader value outside 0–10.0 is ignored, so it cannot steer the fader protection.
+- A serial number that is not a short printable token is not used as the unique ID.
+- Logs show only the last four characters of a serial number. Diagnostics redact the
+  address, serial number, SNMP community, network settings, asset tag and MAC addresses.
+
+See [SECURITY.md](SECURITY.md) to report a vulnerability.
 
 ## Installation
 
@@ -187,7 +227,9 @@ self-assessment, not an official rating. The status per rule is recorded in
 
 The tests use [pytest-homeassistant-custom-component](https://github.com/MatthewFlamm/pytest-homeassistant-custom-component)
 and run on every push. They talk to an in-memory CP750 and SNMP agent that follow the
-manual and the MIB. To run them locally (Python 3.14):
+manual and the MIB. `tests/test_fuzz.py` also feeds the reply parser and the SNMP decoder a
+few thousand random and mutated inputs with a fixed seed, so every run is the same and takes
+a few seconds. To run them locally (Python 3.14):
 
 ```bash
 pip install -r requirements_test.txt

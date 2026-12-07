@@ -16,6 +16,7 @@ from . import Cp750ConfigEntry
 from .const import DOMAIN, FADER_MAX, INPUTS, KEY_FADER, KEY_INPUT_MODE, KEY_MUTE, SOURCE_NAMES
 from .coordinator import Cp750Coordinator
 from .entity import Cp750Entity
+from .fader import parse_fader
 
 # No limit: the client already sends one command at a time, and a new fader
 # request must be able to take over from a fader ramp that is still running.
@@ -72,10 +73,8 @@ class Cp750MediaPlayer(Cp750Entity, MediaPlayerEntity):
         """Return the fader as 0..1."""
         if not self.coordinator.data.reachable:
             return None
-        try:
-            return int(self.coordinator.data.values[KEY_FADER]) / FADER_MAX
-        except (KeyError, ValueError):
-            return None
+        value = parse_fader(self.coordinator.data.values.get(KEY_FADER))
+        return None if value is None else value / FADER_MAX
 
     @property
     def is_volume_muted(self) -> bool | None:

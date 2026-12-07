@@ -14,7 +14,7 @@
           "host": "IP address or host name of the CP750.",
           "port": "TCP port of the ASCII control interface. The CP750 uses 61408.",
           "snmp_enabled": "Read the status objects of the CP750 MIB over SNMP (UDP port 161).",
-          "snmp_community": "Read community of the SNMP agent, usually public."
+          "snmp_community": "Read community of the SNMP agent, usually public. SNMP sends it as plain text, so it is not a password."
         }
       },
       "reconfigure": {
@@ -30,7 +30,7 @@
           "host": "IP address or host name of the CP750.",
           "port": "TCP port of the ASCII control interface. The CP750 uses 61408.",
           "snmp_enabled": "Read the status objects of the CP750 MIB over SNMP (UDP port 161).",
-          "snmp_community": "Read community of the SNMP agent, usually public."
+          "snmp_community": "Read community of the SNMP agent, usually public. SNMP sends it as plain text, so it is not a password."
         }
       }
     },
@@ -38,7 +38,9 @@
       "cannot_connect": "Cannot connect. Check the address and that the CP750 is switched on.",
       "not_cp750": "Something answered on this port, but not like a CP750 (LF, CRLF and CR line endings were tried).",
       "snmp_cannot_connect": "The CP750 answers on its control port, but not to SNMP. Check the community or turn SNMP off.",
-      "unknown": "Unexpected error, see the Home Assistant log."
+      "unknown": "Unexpected error, see the Home Assistant log.",
+      "invalid_host": "Enter an IP address or a host name, without http:// or a port number.",
+      "invalid_community": "The community can be up to 64 printable ASCII characters, without spaces."
     },
     "abort": {
       "already_configured": "This CP750 is already configured.",
@@ -454,16 +456,22 @@
       "message": "{name} is not loaded."
     },
     "invalid_command": {
-      "message": "A command is one line of printable ASCII text."
+      "message": "A command is one line of at most 256 printable ASCII characters."
     },
     "command_failed": {
       "message": "Sending the command to {name} failed: {error}"
+    },
+    "destructive_command": {
+      "message": "{parameter} can reset, restart or re-address the CP750. Call the action with allow_destructive: true to send it."
+    },
+    "invalid_fader_value": {
+      "message": "{parameter} needs a whole number from {minimum} to {maximum}."
     }
   },
   "services": {
     "send_command": {
       "name": "Send command",
-      "description": "Sends one line of the CP750 ASCII protocol and returns the reply lines. Useful for testing and for settings that have no entity.",
+      "description": "Sends one line of the CP750 ASCII protocol and returns the reply lines. Useful for testing and for settings that have no entity. Fader commands keep to the fader protection; commands that reset, restart or re-address the unit need Allow destructive commands.",
       "fields": {
         "config_entry_id": {
           "name": "CP750",
@@ -472,6 +480,10 @@
         "command": {
           "name": "Command",
           "description": "A parameter with a value or a question mark, or a word command such as status or help."
+        },
+        "allow_destructive": {
+          "name": "Allow destructive commands",
+          "description": "Also send commands that reset the settings, restart the unit, change its network settings, erase its log or unlock the full command set."
         }
       }
     }

@@ -242,7 +242,9 @@ async def test_wrong_unit_while_running(
     await hass.async_block_till_done()
 
     assert hass.states.get(MEDIA_PLAYER).state == STATE_OFF
-    assert caplog.text.count("has serial number 999999") == 1
+    # Logs only show the last four characters of a serial number.
+    assert caplog.text.count("has serial number ***9999") == 1
+    assert "999999" not in caplog.text
 
     fake_unit.received.clear()
     await hass.services.async_call(

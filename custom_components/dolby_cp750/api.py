@@ -29,6 +29,7 @@ import logging
 import re
 
 from .const import DEFAULT_PORT, KEY_SERIAL, KEY_VERSION
+from .sanitize import clean_text, mask_serial
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -37,6 +38,10 @@ RESPONSE_TIMEOUT = 2.0
 RAW_IDLE_TIMEOUT = 0.5
 RAW_TOTAL_TIMEOUT = 4.0
 RAW_MAX_LINES = 2000
+# Upper limit for all text of one raw reply (``status``, ``send_command``,
+# diagnostics). Real replies are a few kilobytes; a unit that sends more is
+# cut off and the connection is closed, so memory use stays bounded.
+RAW_MAX_BYTES = 256 * 1024
 
 # Line endings for commands, in the order the config flow tries them. A bare LF
 # is what the open-source cp750-java library (used by the openHAB binding) sends;
@@ -46,10 +51,17 @@ LINE_ENDINGS: dict[str, bytes] = {"lf": b"\n", "crlf": b"\r\n", "cr": b"\r"}
 DEFAULT_LINE_ENDING = "lf"
 
 MAX_LINE_LENGTH = 65536
+# Longest command line the client sends (``send_command`` action).
+MAX_COMMAND_LENGTH = 256
+# Longest firmware version kept; longer text is cut off.
+MAX_VERSION_LENGTH = 64
 
 _LINE_BREAK = re.compile(rb"\r\n|\r|\n")
 _LINE = re.compile(r"(?P<key>[^\s:]+)\s*:?\s*(?P<value>.*)")
-_SAFE_VALUE = re.compile(r"[\x21-\x7e]+")
+_SAFE_VALUE = re.compile(r"[\x21-\x7e]{1,128}")
+# A serial number is used as the unique ID of the entry, so only a short,
+# printable token without spaces is accepted.
+_SERIAL = re.compile(r"[\x21-\x7e]{1,64}")
 
 type ConnectionFactory = Callable[
     [str, int], Awaitable[tuple[asyncio.StreamReader, asyncio.StreamWriter]]
@@ -80,9 +92,10 @@ def parse_line(raw: bytes) -> tuple[str, str] | None:
     """Split a reply line into a lower-case parameter name and its value.
 
     Handles both ``key value`` (normal replies) and ``key : value`` (output of
-    the ``status`` command). Returns None for empty lines.
+    the ``status`` command). Returns None for empty lines. Control characters
+    and non-ASCII bytes are removed first.
     """
-    text = raw.decode("ascii", errors="replace").replace("\x00", "").strip()
+    text = clean_text(raw)
     if not text:
         return None
     match = _LINE.fullmatch(text)
@@ -196,13 +209,20 @@ class Cp750Client:
         return await self._request(key, text)
 
     async def identify(self) -> Cp750Identity:
-        """Read the firmware version and, if available, the serial number."""
-        version = await self.query(KEY_VERSION)
+        """Read the firmware version and, if available, the serial number.
+
+        A serial number that is not a short printable token is ignored, so the
+        entry falls back to the address as its unique ID.
+        """
+        version = (await self.query(KEY_VERSION))[:MAX_VERSION_LENGTH]
         if not version:
             raise Cp750TimeoutError("The unit did not report a firmware version")
         try:
             serial: str | None = await self.query(KEY_SERIAL)
         except Cp750TimeoutError:
+            serial = None
+        if serial and not _SERIAL.fullmatch(serial):
+            _LOGGER.debug("Ignoring an unusable serial number from %s", self.host)
             serial = None
         return Cp750Identity(version=version, serial=serial or None)
 
@@ -213,8 +233,14 @@ class Cp750Client:
         until the unit stays quiet for a moment, so multi-line replies such as
         ``status`` and ``help`` come back complete.
         """
-        if not command or not all(" " <= char <= "~" for char in command):
-            raise ValueError("A command is one line of printable ASCII text")
+        if (
+            not command
+            or len(command) > MAX_COMMAND_LENGTH
+            or not all(" " <= char <= "~" for char in command)
+        ):
+            raise ValueError(
+                f"A command is one line of at most {MAX_COMMAND_LENGTH} printable ASCII characters"
+            )
         expect_close = command.strip().lower() == "exit"
 
         async def _exchange() -> list[str]:
@@ -308,16 +334,31 @@ class Cp750Client:
                 continue
             reply_key, value = parsed
             if reply_key == key:
-                _LOGGER.debug("Received from %s: %s %s", self.host, reply_key, value)
+                shown = mask_serial(value) if reply_key == KEY_SERIAL else value
+                _LOGGER.debug("Received from %s: %s %s", self.host, reply_key, shown)
                 return value
-            _LOGGER.debug("Ignoring line from %s while waiting for %s: %r", self.host, key, raw)
+            _LOGGER.debug(
+                "Ignoring a %s line from %s while waiting for %s", reply_key, self.host, key
+            )
 
     async def _collect_lines(self, *, expect_close: bool = False) -> list[str]:
-        """Collect reply lines until the unit is quiet or the time is up."""
+        """Collect reply lines until the unit is quiet or the time is up.
+
+        A reply with more than RAW_MAX_LINES lines or RAW_MAX_BYTES of text is
+        cut off. The connection is then closed, so the rest of the reply cannot
+        end up in the answer to a later request.
+        """
         loop = asyncio.get_running_loop()
         deadline = loop.time() + RAW_TOTAL_TIMEOUT
         lines: list[str] = []
-        while len(lines) < RAW_MAX_LINES:
+        size = 0
+        while True:
+            if len(lines) >= RAW_MAX_LINES or size > RAW_MAX_BYTES:
+                _LOGGER.debug("Reply from %s is too long, closing the connection", self.host)
+                while size > RAW_MAX_BYTES:
+                    size -= len(lines.pop())
+                await self._close()
+                break
             remaining = deadline - loop.time()
             if remaining <= 0:
                 break
@@ -330,7 +371,8 @@ class Cp750Client:
                 if expect_close or lines:
                     break
                 raise
-            text = raw.decode("ascii", errors="replace").replace("\x00", "").strip()
+            text = clean_text(raw)
             if text:
                 lines.append(text)
+                size += len(text)
         return lines
