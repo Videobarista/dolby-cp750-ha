@@ -12,7 +12,7 @@
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Videobarista&repository=dolby-cp750-ha&category=integration)
 
-> **Note:** this is version 1.1.0, built from the Dolby documentation; it still has to be tested on a real CP750.
+> **Note:** this is version 1.1.0, built from the Dolby documentation; it still has to be tested on a real CP750 (sorry my CP750 went away during the code write).
 
 Control a **Dolby CP750** digital cinema processor from Home Assistant: fader, mute,
 input selection, decode modes and fader presets over the CP750's ASCII control
