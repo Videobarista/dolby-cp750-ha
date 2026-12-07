@@ -1,20 +1,18 @@
 # Dolby CP750 for Home Assistant
 
+[![Release](https://img.shields.io/github/v/release/Videobarista/dolby-cp750-ha?display_name=tag)](https://github.com/Videobarista/dolby-cp750-ha/releases)
+[![Ruff](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/ruff.yml/badge.svg?branch=main)](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/ruff.yml)
 [![Hassfest](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/hassfest.yml/badge.svg?branch=main)](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/hassfest.yml)
 [![HACS validation](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/hacs.yml/badge.svg?branch=main)](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/hacs.yml)
 [![CodeQL](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/codeql.yml)
-[![Ruff](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/ruff.yml/badge.svg?branch=main)](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/ruff.yml)
 [![Tests](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/tests.yml)
-
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Videobarista&repository=dolby-cp750-ha&category=integration)
-
 [![HACS custom](https://img.shields.io/badge/HACS-custom-41BDF5.svg)](https://hacs.xyz/docs/faq/custom_repositories)
 [![Quality scale: Bronze (aligned)](https://img.shields.io/badge/quality%20scale-bronze%20(aligned)-cd7f32.svg)](https://developers.home-assistant.io/docs/core/integration-quality-scale/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Code style: Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
-[![Release](https://img.shields.io/github/v/release/Videobarista/dolby-cp750-ha?display_name=tag)](https://github.com/Videobarista/dolby-cp750-ha/releases)
 
-> **Note:** this is version 1.0.0, built from the Dolby documentation; it still has to be tested on a real CP750.
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Videobarista&repository=dolby-cp750-ha&category=integration)
+
+> **Note:** this is version 1.1.0, built from the Dolby documentation; it still has to be tested on a real CP750.
 
 Control a **Dolby CP750** digital cinema processor from Home Assistant: fader, mute,
 input selection, decode modes and fader presets over the CP750's ASCII control
@@ -25,7 +23,8 @@ protocol, plus signal status, bitstream format, output relays and meters over SN
 | Entity | Type | Description |
 | --- | --- | --- |
 | *(device name)* | Media player | Fader as volume, mute, input as source. Shows **off** while the unit does not answer. |
-| Fader | Number | 0.0 to 10.0 in steps of 0.1, the scale of the front panel (7.0 is reference level) |
+| Fader | Number | 0.0 to 10.0 in steps of 0.1, the scale of the front panel (7.0 is reference level), up to the maximum set in the options |
+| Fader level | Sensor | The fader as output level in dB: 7.0 is 0 dB, 4.0 is −10 dB, 10.0 is +10 dB |
 | Mute | Switch | |
 | Input | Select | Digital 1–4, Analog, Non-sync, Microphone |
 | Previous input | Button | Switches back to the input that was active before (`input_mode last`) |
@@ -39,7 +38,11 @@ Disabled by default (enable them under the device when you need them):
 | --- | --- | --- |
 | PCM decode mode Digital 2–4, Analog | Select (config) | As above, for the other inputs |
 | Dolby Digital decode mode Digital 1–4 | Select (config) | Two-channel decode mode for Dolby Digital bitstreams |
-| Non-sync format | Select (config) | Format 60, 61, 70, 71, 73, 74 or 75 |
+| Non-sync format | Select (config) | 60 Nonsync, 61, 70 Mono CS, 71 Mono C, 73 Pro Logic LCR, 74 Pro Logic without subwoofer, 75 Pro Logic with subwoofer |
+| Processing mode Digital 1–4, PCM processing mode | Select (config) | Minimum latency, mute or silent switch |
+| Dialnorm Digital 1–4 | Switch (config) | Dolby Digital dialogue normalization per input; unknown without a Dolby Digital signal |
+| Surround boost, Surround boost Analog | Switch (config) | |
+| Subwoofer filter | Number (config) | 50–100 Hz |
 | Fader preset *input* | Number (config) | Fader level an input starts at, per input |
 | Fader preset *input* enabled | Switch (config) | Whether that preset is used |
 | Delay *input* | Number (config) | Global delay per input, 0–170 ms |
@@ -70,6 +73,14 @@ The device shows the firmware version and serial number of the unit.
 - **Switched off is normal.** A unit that does not answer is shown as off and is picked up
   again as soon as it answers; this is logged at debug level only. The CP750 has no power
   command, so the integration cannot switch it on or off. Use a switched outlet for that.
+- **Line endings.** The manual does not say how a command line must end. While you add the
+  unit, the integration tries LF, CRLF and CR and keeps the one the unit answers to. Replies
+  ending in CR, LF or CRLF are all understood.
+- **Fader protection.** Home Assistant never sets the fader above the maximum from the options,
+  and an increase of more than 1.0 goes up in steps of 1.0, so a volume slider dragged to the
+  top does not hit the room at once. Lowering the fader is never delayed. This covers the
+  media player, the Fader entity, volume up and automations, not the front panel or
+  `send_command`.
 - If a parameter does not answer twice in a row (older firmware), the entities that use it
   become unavailable and one warning is logged.
 
@@ -128,9 +139,16 @@ Assistant configuration and restart.
 | SNMP community | Read community, usually `public` |
 
 The unit must be switched on and reachable while you add it. Use **Reconfigure** on the
-integration entry to change the address or the SNMP settings later.
+integration entry to change the address or the SNMP settings later; that also checks the
+line ending again.
 
-**Options:** the polling interval for fader, mute and input (2–60 seconds, default 5).
+**Options**
+
+| Option | Default | Description |
+| --- | --- | --- |
+| Polling interval | 5 s | How often fader, mute and input are read (2–60 seconds) |
+| Maximum fader level | 10.0 | Home Assistant never sets the fader or a fader preset higher |
+| Ramp large fader increases | on | Raise the fader in steps of 1.0 instead of one jump |
 
 ## Known limitations
 
@@ -141,6 +159,9 @@ integration entry to change the address or the SNMP settings later.
 - The MIB does not say in which unit the meters are; they are shown as plain numbers.
 - Dolby's release notes for firmware 1.2.8.3 mention that switching to Non-sync while it is
   set to format 71 (Mono C) can distort the audio until the CP750 is restarted.
+- The CP750 also has a "full command set" (EQ, room calibration, more status) that an older
+  edition of the manual describes. It is not part of this integration because its details
+  differ between editions of the manual; `send_command` can be used to explore it.
 - The CP750 does not push changes, so a change made on the front panel shows up at the next
   poll.
 

@@ -8,8 +8,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from .api import Cp750Client
+from .api import DEFAULT_LINE_ENDING, Cp750Client
 from .const import (
+    CONF_LINE_ENDING,
     CONF_SNMP_COMMUNITY,
     CONF_SNMP_ENABLED,
     CONF_SNMP_VERSION,
@@ -46,7 +47,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: Cp750ConfigEntry) -> bool:
     """Set up a CP750 from a config entry."""
     host = entry.data[CONF_HOST]
-    client = Cp750Client(host, entry.data.get(CONF_PORT, DEFAULT_PORT))
+    # Entries from version 1.0.0 have no stored line ending; they used LF.
+    client = Cp750Client(
+        host,
+        entry.data.get(CONF_PORT, DEFAULT_PORT),
+        line_ending=entry.data.get(CONF_LINE_ENDING) or DEFAULT_LINE_ENDING,
+    )
     snmp_client: SnmpClient | None = None
     if entry.data.get(CONF_SNMP_ENABLED):
         snmp_client = SnmpClient(

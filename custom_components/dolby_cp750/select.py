@@ -1,4 +1,4 @@
-"""Select entities for the Dolby CP750: input, power-on input, formats, decode modes."""
+"""Select entities for the Dolby CP750: input, formats, decode and processing modes."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from .const import (
     KEY_NON_SYNC_FORMAT,
     KEY_POWER_ON_INPUT,
     NON_SYNC_FORMATS,
+    PROCESS_MODES,
 )
 from .coordinator import Cp750Coordinator
 from .entity import Cp750ProtocolEntity
@@ -80,6 +81,25 @@ SELECTS: tuple[Cp750SelectDescription, ...] = (
             entity_registry_enabled_default=False,
         )
         for suffix, source in _DOLBY_DIGITAL_DECODE
+    ),
+    *(
+        Cp750SelectDescription(
+            key=f"process_mode_{number}",
+            parameter=f"cp750.sys.process_mode_{number}",
+            translation_key=f"process_mode_dig_{number}",
+            options=list(PROCESS_MODES),
+            entity_category=EntityCategory.CONFIG,
+            entity_registry_enabled_default=False,
+        )
+        for number in (1, 2, 3, 4)
+    ),
+    Cp750SelectDescription(
+        key="pcm_process_mode",
+        parameter="cp750.sys.pcm_process_mode",
+        translation_key="pcm_process_mode",
+        options=list(PROCESS_MODES),
+        entity_category=EntityCategory.CONFIG,
+        entity_registry_enabled_default=False,
     ),
 )
 

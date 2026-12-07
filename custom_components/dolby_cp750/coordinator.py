@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -16,16 +17,14 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from .api import (
-    Cp750Client,
-    Cp750ConnectionError,
-    Cp750Error,
-    Cp750Identity,
-    Cp750TimeoutError,
-)
+from .api import Cp750Client, Cp750ConnectionError, Cp750Error, Cp750Identity, Cp750TimeoutError
 from .const import (
+    CONF_FADER_RAMP,
+    CONF_MAX_FADER,
     CONF_SCAN_INTERVAL,
     CONF_SERIAL,
+    DEFAULT_FADER_RAMP,
+    DEFAULT_MAX_FADER,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     FADER_MAX,
@@ -37,6 +36,8 @@ from .const import (
     MAX_MISSES,
     MODEL,
     OID_SYS_UPTIME,
+    RAMP_INTERVAL,
+    RAMP_STEP,
     SLOW_POLL_INTERVAL,
     SNMP_STATUS_OIDS,
 )
@@ -103,6 +104,13 @@ class Cp750Coordinator(DataUpdateCoordinator[Cp750Data]):
         self._wrong_device = False
         self._was_reachable: bool | None = None
         self._snmp_was_ok: bool | None = None
+        # Fader protection (options), in protocol units.
+        self.max_fader = max(
+            0,
+            min(FADER_MAX, round(entry.options.get(CONF_MAX_FADER, DEFAULT_MAX_FADER) * 10)),
+        )
+        self.fader_ramp: bool = entry.options.get(CONF_FADER_RAMP, DEFAULT_FADER_RAMP)
+        self._fader_request = 0
         self.device_info = self._build_device_info()
 
     @property
@@ -320,15 +328,16 @@ class Cp750Coordinator(DataUpdateCoordinator[Cp750Data]):
     # Commands
     # ------------------------------------------------------------------
 
-    async def async_set(self, key: str, value: str | int) -> None:
+    async def async_set(self, key: str, value: str | int) -> str | None:
         """Set a parameter and show the value the unit reports back.
 
+        Returns the reported value, or None when the command could not be sent.
         Pressing a control while the unit is switched off is normal operation,
         so failures are logged at debug level and the next poll shows the truth.
         """
         if self._wrong_device:
             _LOGGER.debug("Not sending %s to %s: a different CP750 answers there", key, value)
-            return
+            return None
         try:
             reported = {key: await self.client.set(key, value)}
             if key == KEY_INPUT_MODE:
@@ -338,26 +347,62 @@ class Cp750Coordinator(DataUpdateCoordinator[Cp750Data]):
         except Cp750Error as err:
             _LOGGER.debug("Could not set %s to %s on %s: %s", key, value, self.client.host, err)
             await self.async_request_refresh()
-            return
+            return None
 
         if reported[key] != str(value) and value != "last":
             _LOGGER.debug("The CP750 kept %s at %s instead of %s", key, reported[key], value)
-        if self.data is None:
-            return
-        self.async_set_updated_data(
-            replace(self.data, reachable=True, values={**self.data.values, **reported})
-        )
+        if self.data is not None:
+            self.async_set_updated_data(
+                replace(self.data, reachable=True, values={**self.data.values, **reported})
+            )
+        return reported[key]
+
+    async def _async_read_fader(self) -> int | None:
+        """Read the current fader value from the unit."""
+        try:
+            return int(await self.client.query(KEY_FADER))
+        except (Cp750Error, ValueError) as err:
+            _LOGGER.debug("Could not read the fader of %s: %s", self.client.host, err)
+            return None
+
+    async def async_set_fader(self, target: int, current: int | None = None) -> None:
+        """Move the main fader, never above the maximum set in the options.
+
+        With ramping on, an increase of more than 1.0 goes up in steps of 1.0 so
+        a slider dragged to 10 does not hit the room at once. Decreases are never
+        delayed. A newer fader request stops a ramp that is still running.
+        """
+        target = max(0, min(target, self.max_fader))
+        self._fader_request += 1
+        request = self._fader_request
+        if self.fader_ramp:
+            if current is None:
+                current = await self._async_read_fader()
+                if current is None:
+                    return
+            while target - current > RAMP_STEP:
+                current += RAMP_STEP
+                if await self.async_set(KEY_FADER, current) != str(current):
+                    # The unit refused the step or is gone: stop here.
+                    return
+                await asyncio.sleep(RAMP_INTERVAL)
+                if request != self._fader_request:
+                    _LOGGER.debug("Fader ramp to %s replaced by a newer request", target)
+                    return
+        await self.async_set(KEY_FADER, target)
 
     async def async_step_fader(self, delta: int) -> None:
         """Move the fader by ``delta`` steps of 0.1, starting from its current value."""
-        try:
-            current = int(await self.client.query(KEY_FADER))
-        except (Cp750Error, ValueError) as err:
-            _LOGGER.debug("Could not read the fader of %s: %s", self.client.host, err)
+        current = await self._async_read_fader()
+        if current is None:
+            return
+        if delta > 0 and current >= self.max_fader:
+            # Already at or above the maximum (set on the front panel): never
+            # let "volume up" lower the level.
             return
         target = max(0, min(FADER_MAX, current + delta))
         if target != current:
-            await self.async_set(KEY_FADER, target)
+            await self.async_set_fader(target, current)
 
     async def async_send_raw(self, command: str) -> list[str]:
         """Send a raw command for the ``send_command`` action; errors are raised."""

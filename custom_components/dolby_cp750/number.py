@@ -1,11 +1,11 @@
-"""Number entities for the Dolby CP750: fader, fader presets and delays."""
+"""Number entities for the Dolby CP750: fader, presets, delays and subwoofer filter."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 from homeassistant.components.number import NumberEntity, NumberEntityDescription, NumberMode
-from homeassistant.const import EntityCategory, UnitOfTime
+from homeassistant.const import EntityCategory, UnitOfFrequency, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -17,12 +17,16 @@ from .const import (
     KEY_FADER,
     KEY_SURROUND_DELAY,
     PRESET_INPUTS,
+    SUBWOOFER_FILTER_MAX,
+    SUBWOOFER_FILTER_MIN,
     SURROUND_DELAY_MAX,
 )
 from .coordinator import Cp750Coordinator
 from .entity import Cp750ProtocolEntity
 
-PARALLEL_UPDATES = 1
+# No limit: the client already sends one command at a time, and a new fader
+# request must be able to take over from a fader ramp that is still running.
+PARALLEL_UPDATES = 0
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -32,6 +36,8 @@ class Cp750NumberDescription(NumberEntityDescription):
     parameter: str
     # The entity shows the protocol value divided by this factor.
     scale: int = 1
+    # Fader levels are capped by the "maximum fader level" option.
+    fader_level: bool = False
 
 
 def _fader(
@@ -52,6 +58,7 @@ def _fader(
         native_max_value=FADER_MAX / 10,
         native_step=0.1,
         scale=10,
+        fader_level=True,
         mode=mode,
         entity_category=entity_category,
         entity_registry_enabled_default=enabled_default,
@@ -98,6 +105,18 @@ NUMBERS: tuple[Cp750NumberDescription, ...] = (
         entity_registry_enabled_default=False,
         mode=NumberMode.BOX,
     ),
+    Cp750NumberDescription(
+        key="subwoofer_filter",
+        parameter="cp750.sys.subwoofer_filter",
+        translation_key="subwoofer_filter",
+        native_min_value=SUBWOOFER_FILTER_MIN,
+        native_max_value=SUBWOOFER_FILTER_MAX,
+        native_step=1,
+        native_unit_of_measurement=UnitOfFrequency.HERTZ,
+        entity_category=EntityCategory.CONFIG,
+        entity_registry_enabled_default=False,
+        mode=NumberMode.BOX,
+    ),
 )
 
 
@@ -122,6 +141,17 @@ class Cp750Number(Cp750ProtocolEntity, NumberEntity):
         self.entity_description = description
 
     @property
+    def native_max_value(self) -> float:
+        """Fader levels stop at the maximum set in the options."""
+        description = self.entity_description
+        maximum = description.native_max_value
+        if maximum is None:
+            maximum = 100.0
+        if description.fader_level:
+            return min(maximum, self.coordinator.max_fader / description.scale)
+        return maximum
+
+    @property
     def native_value(self) -> float | None:
         """Return the value in display units."""
         raw = self.raw_value
@@ -136,6 +166,9 @@ class Cp750Number(Cp750ProtocolEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         """Send a new value to the unit."""
+        if self.entity_description.parameter == KEY_FADER:
+            await self.coordinator.async_set_fader(round(value * self.entity_description.scale))
+            return
         await self.coordinator.async_set(
             self.entity_description.parameter, round(value * self.entity_description.scale)
         )

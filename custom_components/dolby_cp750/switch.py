@@ -1,4 +1,4 @@
-"""Switch entities for the Dolby CP750: mute and fader preset enables."""
+"""Switch entities for the Dolby CP750: mute, preset enables, dialnorm, surround boost."""
 
 from __future__ import annotations
 
@@ -20,9 +20,11 @@ PARALLEL_UPDATES = 1
 
 @dataclass(frozen=True, kw_only=True)
 class Cp750SwitchDescription(SwitchEntityDescription):
-    """Describes an on/off parameter (0 or 1)."""
+    """Describes an on/off parameter."""
 
     parameter: str
+    on_value: str = "1"
+    off_value: str = "0"
 
 
 SWITCHES: tuple[Cp750SwitchDescription, ...] = (
@@ -36,6 +38,33 @@ SWITCHES: tuple[Cp750SwitchDescription, ...] = (
             entity_registry_enabled_default=False,
         )
         for suffix, source in PRESET_INPUTS.items()
+    ),
+    *(
+        # "n_a" (no Dolby Digital signal) shows as unknown.
+        Cp750SwitchDescription(
+            key=f"dolby_digital_dialnorm_{number}",
+            parameter=f"cp750.sys.dolby_digital_dialnorm_{number}",
+            translation_key=f"dialnorm_dig_{number}",
+            on_value="on",
+            off_value="off",
+            entity_category=EntityCategory.CONFIG,
+            entity_registry_enabled_default=False,
+        )
+        for number in (1, 2, 3, 4)
+    ),
+    Cp750SwitchDescription(
+        key="surround_boost",
+        parameter="cp750.sys.surround_boost",
+        translation_key="surround_boost",
+        entity_category=EntityCategory.CONFIG,
+        entity_registry_enabled_default=False,
+    ),
+    Cp750SwitchDescription(
+        key="surround_boost_a",
+        parameter="cp750.sys.surround_boost_a",
+        translation_key="surround_boost_analog",
+        entity_category=EntityCategory.CONFIG,
+        entity_registry_enabled_default=False,
     ),
 )
 
@@ -62,16 +91,24 @@ class Cp750Switch(Cp750ProtocolEntity, SwitchEntity):
 
     @property
     def is_on(self) -> bool | None:
-        """Return True when the parameter is 1."""
+        """Return the state; other values (such as n_a) are unknown."""
         raw = self.raw_value
-        if raw not in ("0", "1"):
+        if raw is None:
             return None
-        return raw == "1"
+        value = raw.lower()
+        description = self.entity_description
+        if value == description.on_value:
+            return True
+        if value == description.off_value:
+            return False
+        return None
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        """Set the parameter to 1."""
-        await self.coordinator.async_set(self.entity_description.parameter, 1)
+        """Switch the parameter on."""
+        description = self.entity_description
+        await self.coordinator.async_set(description.parameter, description.on_value)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        """Set the parameter to 0."""
-        await self.coordinator.async_set(self.entity_description.parameter, 0)
+        """Switch the parameter off."""
+        description = self.entity_description
+        await self.coordinator.async_set(description.parameter, description.off_value)

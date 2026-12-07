@@ -1,0 +1,237 @@
+"""Tests for the fader level sensor, fader protection and the extra settings."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.dolby_cp750.const import (
+    CONF_FADER_RAMP,
+    CONF_LINE_ENDING,
+    CONF_MAX_FADER,
+    DOMAIN,
+)
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import ATTR_ENTITY_ID, STATE_OFF, STATE_ON
+from homeassistant.core import HomeAssistant
+
+from .conftest import ENTRY_DATA, setup_integration
+from .fakes import SERIAL, FakeCp750, _range
+
+MEDIA_PLAYER = "media_player.dolby_cp750"
+FADER = "number.dolby_cp750_fader"
+FADER_LEVEL = "sensor.dolby_cp750_fader_level"
+
+pytestmark = pytest.mark.usefixtures("fake_agent")
+
+
+def _entry(options: dict[str, Any] | None = None, **data: Any) -> MockConfigEntry:
+    return MockConfigEntry(
+        domain=DOMAIN,
+        title="Dolby CP750",
+        unique_id=SERIAL,
+        data={**ENTRY_DATA, **data},
+        options=options or {},
+    )
+
+
+async def _call(hass: HomeAssistant, domain: str, service: str, entity_id: str, **data) -> None:
+    await hass.services.async_call(
+        domain, service, {ATTR_ENTITY_ID: entity_id, **data}, blocking=True
+    )
+
+
+def _fader_writes(unit: FakeCp750) -> list[str]:
+    """Return the fader values that were set (not the queries)."""
+    return [
+        line
+        for line in unit.received
+        if line.startswith("cp750.sys.fader ") and not line.endswith("?")
+    ]
+
+
+async def test_fader_level_sensor(
+    hass: HomeAssistant, fake_unit: FakeCp750, mock_config_entry: MockConfigEntry
+) -> None:
+    """The fader is shown in dB: 7.0 is 0 dB, 4.0 is -10 dB."""
+    await setup_integration(hass, mock_config_entry)
+    state = hass.states.get(FADER_LEVEL)
+    assert state.state == "0.0"
+    assert state.attributes["unit_of_measurement"] == "dB"
+
+    await _call(hass, "number", "set_value", FADER, value=4.0)
+    assert hass.states.get(FADER_LEVEL).state == "-10.0"
+
+
+async def test_large_increase_is_ramped(
+    hass: HomeAssistant, fake_unit: FakeCp750, mock_config_entry: MockConfigEntry
+) -> None:
+    """Dragging the volume to the top goes up in steps of 1.0."""
+    await setup_integration(hass, mock_config_entry)
+    fake_unit.received.clear()
+
+    await _call(hass, "media_player", "volume_set", MEDIA_PLAYER, volume_level=1.0)
+    assert fake_unit.received == [
+        "cp750.sys.fader ?",
+        "cp750.sys.fader 80",
+        "cp750.sys.fader 90",
+        "cp750.sys.fader 100",
+    ]
+    assert hass.states.get(FADER).state == "10.0"
+
+
+async def test_decrease_is_not_delayed(
+    hass: HomeAssistant, fake_unit: FakeCp750, mock_config_entry: MockConfigEntry
+) -> None:
+    """Lowering the fader goes in one step, however far."""
+    await setup_integration(hass, mock_config_entry)
+    fake_unit.received.clear()
+
+    await _call(hass, "number", "set_value", FADER, value=1.0)
+    assert _fader_writes(fake_unit) == ["cp750.sys.fader 10"]
+
+
+async def test_ramp_stops_when_the_unit_refuses(
+    hass: HomeAssistant, fake_unit: FakeCp750, mock_config_entry: MockConfigEntry
+) -> None:
+    """When the unit does not take a step, the ramp stops there."""
+    fake_unit.params["cp750.sys.fader"] = ("70", _range(0, 85))
+    await setup_integration(hass, mock_config_entry)
+
+    await _call(hass, "media_player", "volume_set", MEDIA_PLAYER, volume_level=1.0)
+    assert "cp750.sys.fader 100" not in fake_unit.received
+    assert fake_unit.value("cp750.sys.fader") == "80"
+
+
+async def test_ramp_stops_when_unit_is_gone(
+    hass: HomeAssistant, fake_unit: FakeCp750, mock_config_entry: MockConfigEntry
+) -> None:
+    """A unit that cannot be read does not get a ramp."""
+    await setup_integration(hass, mock_config_entry)
+    fake_unit.drop_connections()
+    fake_unit.online = False
+
+    await mock_config_entry.runtime_data.async_set_fader(100)
+    assert fake_unit.value("cp750.sys.fader") == "70"
+
+
+async def test_newer_request_replaces_ramp(
+    hass: HomeAssistant, fake_unit: FakeCp750, mock_config_entry: MockConfigEntry
+) -> None:
+    """A fader request that comes in during a ramp wins."""
+    await setup_integration(hass, mock_config_entry)
+    coordinator = mock_config_entry.runtime_data
+
+    await asyncio.gather(coordinator.async_set_fader(100), coordinator.async_set_fader(50))
+    await hass.async_block_till_done()
+    assert fake_unit.value("cp750.sys.fader") == "50"
+    assert "cp750.sys.fader 100" not in fake_unit.received
+
+
+async def test_ramp_off(hass: HomeAssistant, fake_unit: FakeCp750) -> None:
+    """Without ramping the fader jumps straight to the new level."""
+    await setup_integration(hass, _entry({CONF_FADER_RAMP: False}))
+    fake_unit.received.clear()
+
+    await _call(hass, "media_player", "volume_set", MEDIA_PLAYER, volume_level=1.0)
+    assert fake_unit.received == ["cp750.sys.fader 100"]
+
+
+async def test_maximum_fader_level(
+    hass: HomeAssistant,
+    fake_unit: FakeCp750,
+    entity_registry_enabled_by_default: None,
+) -> None:
+    """Home Assistant never sets the fader above the maximum."""
+    await setup_integration(hass, _entry({CONF_MAX_FADER: 8.0}))
+    assert hass.states.get(FADER).attributes["max"] == 8.0
+    assert hass.states.get("number.dolby_cp750_fader_preset_digital_1").attributes["max"] == 8.0
+    assert hass.states.get("number.dolby_cp750_surround_delay").attributes["max"] == 150
+
+    await _call(hass, "media_player", "volume_set", MEDIA_PLAYER, volume_level=1.0)
+    assert fake_unit.value("cp750.sys.fader") == "80"
+
+    fake_unit.received.clear()
+    await _call(hass, "media_player", "volume_up", MEDIA_PLAYER)
+    assert _fader_writes(fake_unit) == []
+
+
+async def test_volume_up_never_lowers(hass: HomeAssistant, fake_unit: FakeCp750) -> None:
+    """Above the maximum (front panel), volume up does nothing and down still works."""
+    fake_unit.set_value("cp750.sys.fader", "90")
+    await setup_integration(hass, _entry({CONF_MAX_FADER: 8.0}))
+
+    await _call(hass, "media_player", "volume_up", MEDIA_PLAYER)
+    assert fake_unit.value("cp750.sys.fader") == "90"
+
+    await _call(hass, "media_player", "volume_down", MEDIA_PLAYER)
+    assert fake_unit.value("cp750.sys.fader") == "80"
+
+
+async def test_entry_from_version_1_0(hass: HomeAssistant, fake_unit: FakeCp750) -> None:
+    """Entries without a stored line ending keep working with LF."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Dolby CP750",
+        unique_id=SERIAL,
+        data={key: value for key, value in ENTRY_DATA.items() if key != CONF_LINE_ENDING},
+    )
+    await setup_integration(hass, entry)
+
+    assert entry.state is ConfigEntryState.LOADED
+    assert hass.states.get(MEDIA_PLAYER).state == STATE_ON
+
+
+async def test_stored_line_ending_is_used(hass: HomeAssistant, fake_unit: FakeCp750) -> None:
+    """A unit that only takes CR works with the line ending found during setup."""
+    fake_unit.command_end = b"\r"
+    await setup_integration(hass, _entry(line_ending="cr"))
+
+    assert hass.states.get(MEDIA_PLAYER).state == STATE_ON
+    assert hass.states.get(FADER).state == "7.0"
+
+
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
+async def test_extra_settings(
+    hass: HomeAssistant, fake_unit: FakeCp750, mock_config_entry: MockConfigEntry
+) -> None:
+    """Processing modes, dialnorm, surround boost and subwoofer filter."""
+    await setup_integration(hass, mock_config_entry)
+
+    mode = "select.dolby_cp750_processing_mode_digital_1"
+    assert hass.states.get(mode).state == "minimum_latency"
+    await _call(hass, "select", "select_option", mode, option="silent_switch")
+    assert fake_unit.value("cp750.sys.process_mode_1") == "silent_switch"
+
+    pcm_mode = "select.dolby_cp750_pcm_processing_mode"
+    await _call(hass, "select", "select_option", pcm_mode, option="mute")
+    assert fake_unit.value("cp750.sys.pcm_process_mode") == "mute"
+
+    dialnorm = "switch.dolby_cp750_dialnorm_digital_1"
+    assert hass.states.get(dialnorm).state == STATE_ON
+    await _call(hass, "switch", "turn_off", dialnorm)
+    assert fake_unit.value("cp750.sys.dolby_digital_dialnorm_1") == "off"
+    assert hass.states.get(dialnorm).state == STATE_OFF
+    await _call(hass, "switch", "turn_on", dialnorm)
+    assert fake_unit.value("cp750.sys.dolby_digital_dialnorm_1") == "on"
+
+    boost = "switch.dolby_cp750_surround_boost_analog"
+    await _call(hass, "switch", "turn_on", boost)
+    assert fake_unit.value("cp750.sys.surround_boost_a") == "1"
+
+    subwoofer = "number.dolby_cp750_subwoofer_filter"
+    assert hass.states.get(subwoofer).state == "80"
+    await _call(hass, "number", "set_value", subwoofer, value=60)
+    assert fake_unit.value("cp750.sys.subwoofer_filter") == "60"
+
+
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
+async def test_dialnorm_without_dolby_digital(hass: HomeAssistant, fake_unit: FakeCp750) -> None:
+    """Dialnorm reports n_a without a Dolby Digital signal; that shows as unknown."""
+    fake_unit.set_value("cp750.sys.dolby_digital_dialnorm_2", "n_a")
+    await setup_integration(hass, _entry())
+
+    assert hass.states.get("switch.dolby_cp750_dialnorm_digital_2").state == "unknown"

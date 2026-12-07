@@ -66,6 +66,9 @@
       },
       "surround_delay": {
         "default": "mdi:timer-outline"
+      },
+      "subwoofer_filter": {
+        "default": "mdi:speaker"
       }
     },
     "select": {
@@ -104,9 +107,27 @@
       },
       "dolby_digital_decode_mode_dig_4": {
         "default": "mdi:surround-sound"
+      },
+      "process_mode_dig_1": {
+        "default": "mdi:swap-vertical"
+      },
+      "process_mode_dig_2": {
+        "default": "mdi:swap-vertical"
+      },
+      "process_mode_dig_3": {
+        "default": "mdi:swap-vertical"
+      },
+      "process_mode_dig_4": {
+        "default": "mdi:swap-vertical"
+      },
+      "pcm_process_mode": {
+        "default": "mdi:swap-vertical"
       }
     },
     "sensor": {
+      "fader_level": {
+        "default": "mdi:knob"
+      },
       "dig_1_signal": {
         "default": "mdi:audio-input-xlr"
       },
@@ -180,6 +201,24 @@
       },
       "fader_preset_non_sync_enable": {
         "default": "mdi:tune-vertical"
+      },
+      "dialnorm_dig_1": {
+        "default": "mdi:tune-variant"
+      },
+      "dialnorm_dig_2": {
+        "default": "mdi:tune-variant"
+      },
+      "dialnorm_dig_3": {
+        "default": "mdi:tune-variant"
+      },
+      "dialnorm_dig_4": {
+        "default": "mdi:tune-variant"
+      },
+      "surround_boost": {
+        "default": "mdi:surround-sound"
+      },
+      "surround_boost_analog": {
+        "default": "mdi:surround-sound"
       }
     }
   },

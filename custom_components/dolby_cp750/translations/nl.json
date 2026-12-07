@@ -36,7 +36,7 @@
     },
     "error": {
       "cannot_connect": "Kan geen verbinding maken. Controleer het adres en of de CP750 aan staat.",
-      "not_cp750": "Er antwoordt iets op deze poort, maar niet als een CP750.",
+      "not_cp750": "Er antwoordt iets op deze poort, maar niet als een CP750 (regeleinden LF, CRLF en CR geprobeerd).",
       "snmp_cannot_connect": "De CP750 antwoordt op de besturingspoort, maar niet op SNMP. Controleer de community of zet SNMP uit.",
       "unknown": "Onverwachte fout, zie het Home Assistant-logboek."
     },
@@ -51,11 +51,16 @@
       "init": {
         "title": "Opties Dolby CP750",
         "data": {
-          "scan_interval": "Pollinginterval"
+          "scan_interval": "Pollinginterval",
+          "max_fader": "Maximaal faderniveau",
+          "fader_ramp": "Grote faderverhogingen geleidelijk"
         },
         "data_description": {
-          "scan_interval": "Hoe vaak fader, mute en ingang worden uitgelezen, in seconden. Overige instellingen worden eens per minuut gelezen."
-        }
+          "scan_interval": "Hoe vaak fader, mute en ingang worden uitgelezen, in seconden. Overige instellingen worden eens per minuut gelezen.",
+          "max_fader": "Home Assistant zet de fader nooit hoger dan dit (0.0 tot 10.0; 7.0 is het referentieniveau). Faderpresets worden ook begrensd.",
+          "fader_ramp": "Verhoog de fader in stappen van 1.0 in plaats van in één sprong, bijvoorbeeld als een schuif naar boven wordt gesleept. Omlaag gaat altijd direct."
+        },
+        "description": "De faderbeveiliging geldt voor alles wat Home Assistant instelt: de mediaspeler, de Fader-entiteit, volume omhoog en automatiseringen. Wijzigingen op het frontpaneel worden niet begrensd."
       }
     }
   },
@@ -121,6 +126,9 @@
       },
       "surround_delay": {
         "name": "Surroundvertraging"
+      },
+      "subwoofer_filter": {
+        "name": "Subwooferfilter"
       }
     },
     "select": {
@@ -152,13 +160,13 @@
       "non_sync_format": {
         "name": "Non-sync-formaat",
         "state": {
-          "60": "60",
+          "60": "60 – Nonsync",
           "61": "61",
-          "70": "70",
-          "71": "71 (Mono C)",
-          "73": "73",
-          "74": "74",
-          "75": "75"
+          "70": "70 – Mono CS",
+          "71": "71 – Mono C",
+          "73": "73 – Pro Logic LCR",
+          "74": "74 – Pro Logic zonder subwoofer",
+          "75": "75 – Pro Logic met subwoofer"
         }
       },
       "pcm_decode_mode_dig_1": {
@@ -259,9 +267,52 @@
           "prologic_2": "Pro Logic II",
           "surround_ex": "Surround EX"
         }
+      },
+      "process_mode_dig_1": {
+        "name": "Verwerkingsmodus Digitaal 1",
+        "state": {
+          "minimum_latency": "Minimale vertraging",
+          "mute": "Mute",
+          "silent_switch": "Stil schakelen"
+        }
+      },
+      "process_mode_dig_2": {
+        "name": "Verwerkingsmodus Digitaal 2",
+        "state": {
+          "minimum_latency": "Minimale vertraging",
+          "mute": "Mute",
+          "silent_switch": "Stil schakelen"
+        }
+      },
+      "process_mode_dig_3": {
+        "name": "Verwerkingsmodus Digitaal 3",
+        "state": {
+          "minimum_latency": "Minimale vertraging",
+          "mute": "Mute",
+          "silent_switch": "Stil schakelen"
+        }
+      },
+      "process_mode_dig_4": {
+        "name": "Verwerkingsmodus Digitaal 4",
+        "state": {
+          "minimum_latency": "Minimale vertraging",
+          "mute": "Mute",
+          "silent_switch": "Stil schakelen"
+        }
+      },
+      "pcm_process_mode": {
+        "name": "PCM-verwerkingsmodus",
+        "state": {
+          "minimum_latency": "Minimale vertraging",
+          "mute": "Mute",
+          "silent_switch": "Stil schakelen"
+        }
       }
     },
     "sensor": {
+      "fader_level": {
+        "name": "Faderniveau"
+      },
       "dig_1_signal": {
         "name": "Signaal Digitaal 1",
         "state": {
@@ -368,6 +419,24 @@
       },
       "fader_preset_non_sync_enable": {
         "name": "Faderpreset Non-sync actief"
+      },
+      "dialnorm_dig_1": {
+        "name": "Dialnorm Digitaal 1"
+      },
+      "dialnorm_dig_2": {
+        "name": "Dialnorm Digitaal 2"
+      },
+      "dialnorm_dig_3": {
+        "name": "Dialnorm Digitaal 3"
+      },
+      "dialnorm_dig_4": {
+        "name": "Dialnorm Digitaal 4"
+      },
+      "surround_boost": {
+        "name": "Surroundboost"
+      },
+      "surround_boost_analog": {
+        "name": "Surroundboost Analoog"
       }
     }
   },

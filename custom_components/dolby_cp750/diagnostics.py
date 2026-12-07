@@ -15,13 +15,7 @@ from homeassistant.core import HomeAssistant
 
 from . import Cp750ConfigEntry
 from .api import Cp750Error
-from .const import (
-    CONF_SERIAL,
-    CONF_SNMP_COMMUNITY,
-    KEY_SERIAL,
-    OID_DOLBY_ENTERPRISE,
-    OID_SERIAL,
-)
+from .const import CONF_SERIAL, CONF_SNMP_COMMUNITY, KEY_SERIAL, OID_DOLBY_ENTERPRISE, OID_SERIAL
 from .snmp import NoValue, SnmpError, TimeTicks, as_text
 
 TO_REDACT = {CONF_SERIAL, CONF_SNMP_COMMUNITY, KEY_SERIAL, OID_SERIAL, "serial_number"}
@@ -55,6 +49,9 @@ async def async_get_config_entry_diagnostics(
             "options": dict(entry.options),
         },
         "firmware": identity.version if identity else None,
+        "line_ending": coordinator.client.line_ending,
+        "max_fader": coordinator.max_fader,
+        "fader_ramp": coordinator.fader_ramp,
         "reachable": data.reachable,
         "values": async_redact_data(dict(data.values), TO_REDACT),
         "registered_parameters": coordinator.registered_keys,

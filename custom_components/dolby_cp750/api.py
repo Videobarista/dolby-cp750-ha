@@ -10,7 +10,11 @@ The CP750 accepts plain text commands on TCP port 61408 (manual section 7.2):
 
 The ``status`` command answers with ``<parameter> : <value>`` lines. Replies can
 contain NUL bytes and are followed by an empty line. This client does not rely
-on that framing: it reads lines until one carries the parameter it asked for.
+on that framing: it reads lines until one carries the parameter it asked for,
+and it accepts CR, LF and CRLF as the end of a reply line.
+
+The manual does not say how a command line must end. The client can send LF,
+CRLF or CR; the config flow finds out which one the unit answers to.
 
 The unit accepts 20 TCP sessions and drops the oldest one when a 21st connects,
 so the client keeps one connection open and serialises all requests on it.
@@ -34,11 +38,16 @@ RAW_IDLE_TIMEOUT = 0.5
 RAW_TOTAL_TIMEOUT = 4.0
 RAW_MAX_LINES = 2000
 
-# Line ending for commands. A bare LF is what the open-source cp750-java library
-# (used by the openHAB binding) sends to real units; leading and trailing white
-# space is ignored by the CP750.
-EOL = b"\n"
+# Line endings for commands, in the order the config flow tries them. A bare LF
+# is what the open-source cp750-java library (used by the openHAB binding) sends;
+# other clients send CRLF, and Christie documents CR. The CP750 ignores white
+# space around a command, so an extra CR or LF does no harm.
+LINE_ENDINGS: dict[str, bytes] = {"lf": b"\n", "crlf": b"\r\n", "cr": b"\r"}
+DEFAULT_LINE_ENDING = "lf"
 
+MAX_LINE_LENGTH = 65536
+
+_LINE_BREAK = re.compile(rb"\r\n|\r|\n")
 _LINE = re.compile(r"(?P<key>[^\s:]+)\s*:?\s*(?P<value>.*)")
 _SAFE_VALUE = re.compile(r"[\x21-\x7e]+")
 
@@ -100,10 +109,16 @@ class Cp750Client:
         connect_timeout: float = CONNECT_TIMEOUT,
         response_timeout: float = RESPONSE_TIMEOUT,
         connection_factory: ConnectionFactory | None = None,
+        line_ending: str = DEFAULT_LINE_ENDING,
     ) -> None:
         """Initialize the client; nothing is opened until the first request."""
+        if line_ending not in LINE_ENDINGS:
+            raise ValueError(f"Unknown line ending {line_ending!r}")
         self.host = host
         self.port = port
+        self.line_ending = line_ending
+        self._eol = LINE_ENDINGS[line_ending]
+        self._buffer = b""
         self._connect_timeout = connect_timeout
         self._response_timeout = response_timeout
         self._connection_factory = connection_factory or _open_connection
@@ -135,6 +150,7 @@ class Cp750Client:
             raise Cp750ConnectionError(f"Cannot connect to {self.host}:{self.port}: {err}") from err
         self._reader = reader
         self._writer = writer
+        self._buffer = b""
         self.connection_count += 1
         _LOGGER.debug("Connected to CP750 at %s:%s", self.host, self.port)
 
@@ -146,7 +162,7 @@ class Cp750Client:
                 return
             if not writer.is_closing():
                 try:
-                    writer.write(b"exit" + EOL)
+                    writer.write(b"exit" + self._eol)
                     async with asyncio.timeout(1):
                         await writer.drain()
                 except (OSError, TimeoutError) as err:
@@ -158,6 +174,7 @@ class Cp750Client:
         writer = self._writer
         self._reader = None
         self._writer = None
+        self._buffer = b""
         if writer is None:
             return
         writer.close()
@@ -241,28 +258,40 @@ class Cp750Client:
             raise Cp750ConnectionError("Not connected")
         _LOGGER.debug("Sending to %s: %s", self.host, line)
         try:
-            self._writer.write(line.encode("ascii") + EOL)
+            self._writer.write(line.encode("ascii") + self._eol)
             await self._writer.drain()
         except OSError as err:
             await self._close()
             raise Cp750ConnectionError(f"Connection to {self.host} lost: {err}") from err
 
     async def _readline(self, timeout: float) -> bytes:
-        """Read one raw line; raise Cp750TimeoutError when none arrives in time."""
-        if self._reader is None:
+        """Read one raw line; CR, LF and CRLF all end a line.
+
+        A CRLF split over two reads gives an extra empty line, which callers
+        skip like the empty lines the unit sends itself.
+        """
+        reader = self._reader
+        if reader is None:
             raise Cp750ConnectionError("Not connected")
         try:
             async with asyncio.timeout(timeout):
-                raw = await self._reader.readline()
+                while (line_break := _LINE_BREAK.search(self._buffer)) is None:
+                    if len(self._buffer) > MAX_LINE_LENGTH:
+                        raise ValueError("Reply line too long")
+                    chunk = await reader.read(4096)
+                    if not chunk:
+                        break
+                    self._buffer += chunk
         except TimeoutError as err:
             raise Cp750TimeoutError(f"No answer from {self.host}") from err
         except (OSError, ValueError) as err:
-            # ValueError: a line longer than the stream buffer limit.
             await self._close()
             raise Cp750ConnectionError(f"Connection to {self.host} lost: {err}") from err
-        if not raw:
+        if line_break is None:
             await self._close()
             raise Cp750ConnectionError(f"{self.host} closed the connection")
+        raw = self._buffer[: line_break.start()]
+        self._buffer = self._buffer[line_break.end() :]
         return raw
 
     async def _read_value(self, key: str) -> str:

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+import re
 from typing import Any
 
 from custom_components.dolby_cp750 import snmp
@@ -18,6 +19,9 @@ SERIAL = "123456"
 
 DECODE = ("4_discrete_sur", "auto", "lr_discrete", "prologic", "prologic_2", "surround_ex")
 INPUT_MODES = ("analog", "dig_1", "dig_2", "dig_3", "dig_4", "mic", "non_sync")
+PROCESS = ("minimum_latency", "mute", "silent_switch")
+
+_ANY_LINE_END = re.compile(rb"[\r\n]")
 
 
 def _range(low: int, high: int) -> Callable[[str], bool]:
@@ -53,6 +57,13 @@ def default_parameters() -> dict[str, tuple[str, Callable[[str], bool]]]:
         params[f"cp750.sys.fader_preset_{suffix}_enable"] = ("0", _range(0, 1))
     for source in INPUT_MODES:
         params[f"cp750.sys.{source}_global_delay"] = ("0", _range(0, 170))
+    for suffix in ("1", "2", "3", "4"):
+        params[f"cp750.sys.process_mode_{suffix}"] = ("minimum_latency", _one_of(*PROCESS))
+        params[f"cp750.sys.dolby_digital_dialnorm_{suffix}"] = ("on", _one_of("off", "on"))
+    params["cp750.sys.pcm_process_mode"] = ("minimum_latency", _one_of(*PROCESS))
+    params["cp750.sys.surround_boost"] = ("0", _range(0, 1))
+    params["cp750.sys.surround_boost_a"] = ("0", _range(0, 1))
+    params["cp750.sys.subwoofer_filter"] = ("80", _range(50, 100))
     return params
 
 
@@ -70,8 +81,18 @@ class FakeWriter:
         if self._closing or self._remote_closed:
             return
         self._buffer += data
-        while b"\n" in self._buffer:
-            line, _, self._buffer = self._buffer.partition(b"\n")
+        end = self._unit.command_end
+        while True:
+            if end is None:
+                found = _ANY_LINE_END.search(self._buffer)
+                if found is None:
+                    return
+                line = self._buffer[: found.start()]
+                self._buffer = self._buffer[found.end() :]
+            else:
+                if end not in self._buffer:
+                    return
+                line, _, self._buffer = self._buffer.partition(end)
             self._unit.handle(self, line.decode("ascii"))
 
     async def drain(self) -> None:
@@ -113,6 +134,12 @@ class FakeCp750:
         self.connections = 0
         self.writers: list[FakeWriter] = []
         self.last_input = "dig_1"
+        # What ends a command: None accepts CR, LF and CRLF (CRLF then gives an
+        # empty command, answered with an empty line); b"\r" models a unit that
+        # only takes CR.
+        self.command_end: bytes | None = None
+        # Line ending of the replies.
+        self.reply_end = "\r\n"
 
     def value(self, key: str) -> str:
         return self.params[key][0]
@@ -142,12 +169,13 @@ class FakeCp750:
         self.writers.clear()
 
     def handle(self, writer: FakeWriter, line: str) -> None:
-        self.received.append(line)
+        text = line.strip()
+        self.received.append(text)
         if self.hang:
             return
-        text = line.strip()
+        end = self.reply_end
         if not text:
-            writer.send("\r\n")
+            writer.send(end)
             return
         key, _, argument = text.partition(" ")
         key = key.lower()
@@ -158,14 +186,14 @@ class FakeCp750:
             return
         if key == "status":
             for name, (value, _check) in self.params.items():
-                writer.send(f"{name} : {value}\r\n")
-            writer.send("\r\n")
+                writer.send(f"{name} : {value}{end}")
+            writer.send(end)
             return
         if key == "help":
-            writer.send("help\r\nstatus\r\nexit\r\n\r\n")
+            writer.send(f"help{end}status{end}exit{end}{end}")
             return
         if key not in self.params:
-            writer.send("\r\n")
+            writer.send(end)
             return
 
         value, check = self.params[key]
@@ -179,7 +207,7 @@ class FakeCp750:
                 value = argument
                 self.set_value(key, value)
         # Real units pad some replies with NUL bytes.
-        writer.send(f"{key} {value}\x00\r\n\r\n")
+        writer.send(f"{key} {value}\x00{end}{end}")
 
 
 def _oid_key(oid: str) -> tuple[int, ...]:

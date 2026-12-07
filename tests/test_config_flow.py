@@ -8,6 +8,9 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.dolby_cp750.const import (
+    CONF_FADER_RAMP,
+    CONF_LINE_ENDING,
+    CONF_MAX_FADER,
     CONF_SCAN_INTERVAL,
     CONF_SERIAL,
     CONF_SNMP_COMMUNITY,
@@ -255,7 +258,7 @@ async def test_reconfigure_entry_without_serial(
 
 
 async def test_options_flow(hass: HomeAssistant, mock_config_entry: MockConfigEntry) -> None:
-    """The polling interval is stored as a whole number of seconds."""
+    """Polling interval and fader protection are stored; defaults fill the gaps."""
     mock_config_entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
     assert result["type"] is FlowResultType.FORM
@@ -265,4 +268,33 @@ async def test_options_flow(hass: HomeAssistant, mock_config_entry: MockConfigEn
         result["flow_id"], {CONF_SCAN_INTERVAL: 10.0}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert mock_config_entry.options == {CONF_SCAN_INTERVAL: 10}
+    assert mock_config_entry.options == {
+        CONF_SCAN_INTERVAL: 10,
+        CONF_MAX_FADER: 10.0,
+        CONF_FADER_RAMP: True,
+    }
+
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {CONF_SCAN_INTERVAL: 5, CONF_MAX_FADER: 8.0, CONF_FADER_RAMP: False},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert mock_config_entry.options == {
+        CONF_SCAN_INTERVAL: 5,
+        CONF_MAX_FADER: 8.0,
+        CONF_FADER_RAMP: False,
+    }
+
+
+async def test_user_flow_finds_line_ending(
+    hass: HomeAssistant, fake_unit: FakeCp750, fake_agent: FakeSnmpAgent
+) -> None:
+    """A unit that ignores a bare LF is set up with CRLF."""
+    fake_unit.command_end = b"\r"
+    flow_id = await _start(hass)
+    result = await hass.config_entries.flow.async_configure(flow_id, USER_INPUT)
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_LINE_ENDING] == "crlf"
+    assert result["data"][CONF_SERIAL] == SERIAL

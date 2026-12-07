@@ -27,6 +27,9 @@ async def test_diagnostics(
     assert result["entry"]["data"]["serial"] == REDACTED
     assert result["entry"]["data"]["snmp_community"] == REDACTED
     assert result["firmware"] == VERSION
+    assert result["line_ending"] == "lf"
+    assert result["max_fader"] == 100
+    assert result["fader_ramp"] is True
     assert result["reachable"] is True
     assert result["values"]["cp750.sys.fader"] == "70"
     assert "cp750.sys.power_on_input" in result["registered_parameters"]

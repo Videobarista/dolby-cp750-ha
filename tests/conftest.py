@@ -9,9 +9,10 @@ from unittest.mock import AsyncMock, PropertyMock, patch
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.dolby_cp750 import api, snmp
+from custom_components.dolby_cp750 import api, coordinator, snmp
 from custom_components.dolby_cp750.api import Cp750Client
 from custom_components.dolby_cp750.const import (
+    CONF_LINE_ENDING,
     CONF_SERIAL,
     CONF_SNMP_COMMUNITY,
     CONF_SNMP_ENABLED,
@@ -43,6 +44,7 @@ ENTRY_DATA: dict[str, Any] = {
     CONF_HOST: HOST,
     CONF_PORT: DEFAULT_PORT,
     CONF_SERIAL: SERIAL,
+    CONF_LINE_ENDING: "lf",
     CONF_SNMP_ENABLED: True,
     CONF_SNMP_COMMUNITY: "public",
     CONF_SNMP_VERSION: "2c",
@@ -99,9 +101,12 @@ def auto_enable_custom_integrations(
 
 
 @pytest.fixture(autouse=True)
-def short_raw_timeouts() -> Generator[None]:
-    """Make raw commands (status, send_command) finish quickly."""
-    with patch.object(api, "RAW_IDLE_TIMEOUT", 0.05):
+def short_timeouts() -> Generator[None]:
+    """Make raw commands finish quickly and fader ramps run without pauses."""
+    with (
+        patch.object(api, "RAW_IDLE_TIMEOUT", 0.05),
+        patch.object(coordinator, "RAMP_INTERVAL", 0),
+    ):
         yield
 
 
@@ -121,13 +126,16 @@ def fake_unit() -> Generator[FakeCp750]:
     """Patch the CP750 client so it talks to an in-memory unit."""
     unit = FakeCp750()
 
-    def _client(host: str, port: int = DEFAULT_PORT, **_kwargs: Any) -> Cp750Client:
+    def _client(
+        host: str, port: int = DEFAULT_PORT, *, line_ending: str = "lf", **_kwargs: Any
+    ) -> Cp750Client:
         return Cp750Client(
             host,
             port,
             connect_timeout=0.2,
             response_timeout=0.05,
             connection_factory=unit.open_connection,  # type: ignore[arg-type]
+            line_ending=line_ending,
         )
 
     with (

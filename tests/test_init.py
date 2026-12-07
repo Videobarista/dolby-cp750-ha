@@ -72,6 +72,7 @@ async def test_setup_and_unload(
     assert player.attributes["source_list"][0] == "Digital 1"
 
     assert hass.states.get("number.dolby_cp750_fader").state == "7.0"
+    assert hass.states.get("sensor.dolby_cp750_fader_level").state == "0.0"
     assert hass.states.get("switch.dolby_cp750_mute").state == STATE_OFF
     assert hass.states.get("select.dolby_cp750_input").state == "dig_1"
     assert hass.states.get("select.dolby_cp750_power_on_input").state == "last"
@@ -360,6 +361,7 @@ async def test_snmp_disabled(
     await setup_integration(hass, entry)
 
     assert hass.states.get(MEDIA_PLAYER).state == STATE_ON
+    assert hass.states.get("sensor.dolby_cp750_fader_level").state == "0.0"
     assert hass.states.get("sensor.dolby_cp750_bitstream_format") is None
     assert hass.states.get("binary_sensor.dolby_cp750_output_relays") is None
     assert fake_agent.requests == []

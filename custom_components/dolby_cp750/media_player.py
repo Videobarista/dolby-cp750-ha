@@ -13,19 +13,13 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import Cp750ConfigEntry
-from .const import (
-    DOMAIN,
-    FADER_MAX,
-    INPUTS,
-    KEY_FADER,
-    KEY_INPUT_MODE,
-    KEY_MUTE,
-    SOURCE_NAMES,
-)
+from .const import DOMAIN, FADER_MAX, INPUTS, KEY_FADER, KEY_INPUT_MODE, KEY_MUTE, SOURCE_NAMES
 from .coordinator import Cp750Coordinator
 from .entity import Cp750Entity
 
-PARALLEL_UPDATES = 1
+# No limit: the client already sends one command at a time, and a new fader
+# request must be able to take over from a fader ramp that is still running.
+PARALLEL_UPDATES = 0
 
 SOURCE_LIST = [SOURCE_NAMES[value] for value in INPUTS]
 _SOURCES_BY_NAME = {name: value for value, name in SOURCE_NAMES.items()}
@@ -99,8 +93,8 @@ class Cp750MediaPlayer(Cp750Entity, MediaPlayerEntity):
         return SOURCE_NAMES.get(self.coordinator.data.values.get(KEY_INPUT_MODE, ""))
 
     async def async_set_volume_level(self, volume: float) -> None:
-        """Set the fader."""
-        await self.coordinator.async_set(KEY_FADER, round(volume * FADER_MAX))
+        """Set the fader (limited to the maximum; large increases are ramped)."""
+        await self.coordinator.async_set_fader(round(volume * FADER_MAX))
 
     async def async_volume_up(self) -> None:
         """Raise the fader by 0.1."""

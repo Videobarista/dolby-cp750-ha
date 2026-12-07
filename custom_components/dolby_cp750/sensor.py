@@ -1,4 +1,4 @@
-"""Sensors for the Dolby CP750, read through SNMP (DOLBY-CP750-MIB)."""
+"""Sensors for the Dolby CP750: fader level in dB, and status read through SNMP."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from . import Cp750ConfigEntry
 from .const import (
     ACTIVE_DECODE_MODES,
     BITSTREAM_FORMATS,
+    KEY_FADER,
     METER_CHANNELS,
     OID_BITSTREAM_FORMAT,
     OID_DECODE_MODE,
@@ -30,7 +31,8 @@ from .const import (
     SIGNAL_STATES,
 )
 from .coordinator import Cp750Coordinator
-from .entity import Cp750Entity, Cp750SnmpEntity
+from .entity import Cp750Entity, Cp750ProtocolEntity, Cp750SnmpEntity
+from .fader import fader_to_db
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -131,15 +133,37 @@ async def async_setup_entry(
     entry: Cp750ConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up the sensors; they need SNMP."""
+    """Set up the sensors; the status sensors need SNMP."""
     coordinator = entry.runtime_data
-    if coordinator.snmp_client is None:
-        return
-    entities: list[SensorEntity] = [
-        Cp750SnmpSensor(coordinator, description) for description in SNMP_SENSORS
-    ]
-    entities.append(Cp750LastRestartSensor(coordinator))
+    entities: list[SensorEntity] = [Cp750FaderLevelSensor(coordinator)]
+    if coordinator.snmp_client is not None:
+        entities.extend(Cp750SnmpSensor(coordinator, description) for description in SNMP_SENSORS)
+        entities.append(Cp750LastRestartSensor(coordinator))
     async_add_entities(entities)
+
+
+class Cp750FaderLevelSensor(Cp750ProtocolEntity, SensorEntity):
+    """The fader setting as output level in dB (7.0 is 0 dB)."""
+
+    _attr_translation_key = "fader_level"
+    _attr_native_unit_of_measurement = "dB"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, coordinator: Cp750Coordinator) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, "fader_level", KEY_FADER)
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the output level in dB."""
+        raw = self.raw_value
+        if raw is None:
+            return None
+        try:
+            return fader_to_db(int(raw))
+        except ValueError:
+            return None
 
 
 class Cp750SnmpSensor(Cp750SnmpEntity, SensorEntity):

@@ -9,28 +9,29 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.config_entries import (
-    ConfigEntry,
-    ConfigFlow,
-    ConfigFlowResult,
-    OptionsFlow,
-)
+from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
 )
 
-from .api import Cp750Client, Cp750ConnectionError, Cp750Identity, Cp750TimeoutError
+from .api import LINE_ENDINGS, Cp750Client, Cp750ConnectionError, Cp750Identity, Cp750TimeoutError
 from .const import (
+    CONF_FADER_RAMP,
+    CONF_LINE_ENDING,
+    CONF_MAX_FADER,
     CONF_SCAN_INTERVAL,
     CONF_SERIAL,
     CONF_SNMP_COMMUNITY,
     CONF_SNMP_ENABLED,
     CONF_SNMP_VERSION,
+    DEFAULT_FADER_RAMP,
+    DEFAULT_MAX_FADER,
     DEFAULT_NAME,
     DEFAULT_PORT,
     DEFAULT_SCAN_INTERVAL,
@@ -65,6 +66,10 @@ OPTIONS_SCHEMA = vol.Schema(
                 mode=NumberSelectorMode.BOX,
             )
         ),
+        vol.Required(CONF_MAX_FADER, default=DEFAULT_MAX_FADER): NumberSelector(
+            NumberSelectorConfig(min=0, max=10, step=0.1, mode=NumberSelectorMode.BOX)
+        ),
+        vol.Required(CONF_FADER_RAMP, default=DEFAULT_FADER_RAMP): BooleanSelector(),
     }
 )
 
@@ -88,6 +93,7 @@ class _Unit:
     host: str
     port: int
     identity: Cp750Identity
+    line_ending: str
     snmp_version: str | None
 
     @property
@@ -109,26 +115,46 @@ async def _async_probe_snmp(host: str, community: str) -> str:
     raise SnmpFailed
 
 
+async def _async_identify(host: str, port: int) -> tuple[Cp750Identity, str]:
+    """Identify the unit and find the line ending it answers to.
+
+    The manual does not say how a command must end, so LF, CRLF and CR are
+    tried in turn. A unit that is off fails right away; something that accepts
+    the connection but answers none of them is not a CP750.
+    """
+    timeout_error: Cp750TimeoutError | None = None
+    for line_ending in LINE_ENDINGS:
+        client = Cp750Client(host, port, line_ending=line_ending)
+        try:
+            return await client.identify(), line_ending
+        except Cp750ConnectionError as err:
+            raise CannotConnect from err
+        except Cp750TimeoutError as err:
+            _LOGGER.debug("No answer from %s with line ending %s", host, line_ending)
+            timeout_error = err
+        finally:
+            await client.disconnect()
+    raise NotCp750 from timeout_error
+
+
 async def _async_validate(data: Mapping[str, Any]) -> _Unit:
     """Connect to the unit, identify it and check SNMP when enabled."""
     host = data[CONF_HOST]
     port = data[CONF_PORT]
-    client = Cp750Client(host, port)
-    try:
-        identity = await client.identify()
-    except Cp750ConnectionError as err:
-        raise CannotConnect from err
-    except Cp750TimeoutError as err:
-        raise NotCp750 from err
-    finally:
-        await client.disconnect()
+    identity, line_ending = await _async_identify(host, port)
 
     snmp_version: str | None = None
     if data.get(CONF_SNMP_ENABLED):
         snmp_version = await _async_probe_snmp(
             host, data.get(CONF_SNMP_COMMUNITY) or DEFAULT_SNMP_COMMUNITY
         )
-    return _Unit(host=host, port=port, identity=identity, snmp_version=snmp_version)
+    return _Unit(
+        host=host,
+        port=port,
+        identity=identity,
+        line_ending=line_ending,
+        snmp_version=snmp_version,
+    )
 
 
 def _entry_data(user_input: Mapping[str, Any], unit: _Unit) -> dict[str, Any]:
@@ -138,6 +164,7 @@ def _entry_data(user_input: Mapping[str, Any], unit: _Unit) -> dict[str, Any]:
         CONF_HOST: unit.host,
         CONF_PORT: unit.port,
         CONF_SERIAL: unit.identity.serial,
+        CONF_LINE_ENDING: unit.line_ending,
         CONF_SNMP_ENABLED: snmp_enabled,
         CONF_SNMP_COMMUNITY: user_input.get(CONF_SNMP_COMMUNITY) or DEFAULT_SNMP_COMMUNITY,
         CONF_SNMP_VERSION: unit.snmp_version,
@@ -221,13 +248,17 @@ class Cp750ConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class Cp750OptionsFlow(OptionsFlow):
-    """Options: the polling interval."""
+    """Options: polling interval and fader protection."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Show and save the options."""
         if user_input is not None:
             return self.async_create_entry(
-                data={CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL])}
+                data={
+                    CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL]),
+                    CONF_MAX_FADER: round(float(user_input[CONF_MAX_FADER]), 1),
+                    CONF_FADER_RAMP: bool(user_input[CONF_FADER_RAMP]),
+                }
             )
         return self.async_show_form(
             step_id="init",

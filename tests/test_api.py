@@ -338,3 +338,88 @@ async def test_send_raw_connection_closed_before_reply() -> None:
 
     with pytest.raises(Cp750ConnectionError):
         await client.send_raw("status")
+
+
+@pytest.mark.parametrize("line_ending", ["lf", "crlf", "cr"])
+async def test_line_endings(line_ending: str) -> None:
+    """Every line ending reaches a unit that accepts CR, LF and CRLF."""
+    unit = FakeCp750()
+    client = _client(unit, line_ending=line_ending)
+
+    assert client.line_ending == line_ending
+    assert await client.query("cp750.sys.fader") == "70"
+    assert await client.set("cp750.sys.mute", 1) == "1"
+    assert "cp750.sys.mute 1" in unit.received
+
+
+async def test_crlf_to_unit_that_only_takes_cr() -> None:
+    """With CRLF the LF ends up in front of the next command, which is harmless."""
+    unit = FakeCp750()
+    unit.command_end = b"\r"
+    client = _client(unit, line_ending="crlf")
+
+    assert await client.query("cp750.sys.fader") == "70"
+    assert await client.query("cp750.sys.mute") == "0"
+
+
+async def test_lf_to_unit_that_only_takes_cr() -> None:
+    """A unit that waits for CR never answers a bare LF."""
+    unit = FakeCp750()
+    unit.command_end = b"\r"
+
+    with pytest.raises(Cp750TimeoutError):
+        await _client(unit).query("cp750.sys.fader")
+
+
+def test_unknown_line_ending() -> None:
+    """Only LF, CRLF and CR exist."""
+    with pytest.raises(ValueError):
+        Cp750Client("192.0.2.10", line_ending="nl")
+
+
+@pytest.mark.parametrize("reply_end", ["\n", "\r", "\r\n"])
+async def test_reply_line_endings(reply_end: str) -> None:
+    """Replies ending in CR, LF or CRLF are all read, also several in a row."""
+    unit = FakeCp750()
+    unit.reply_end = reply_end
+    client = _client(unit)
+
+    assert await client.query("cp750.sys.fader") == "70"
+    assert await client.query("cp750.sys.input_mode") == "dig_1"
+    assert "cp750.sys.mute : 0" in await client.send_raw("status")
+
+
+async def test_crlf_split_over_two_reads() -> None:
+    """A CRLF that arrives in two pieces only adds an empty line."""
+    unit = FakeCp750()
+    client = _client(unit)
+    await client.connect()
+    writer = unit.writers[0]
+    writer.send("cp750.sys.mute 1\r")
+    assert await client._readline(0.1) == b"cp750.sys.mute 1"
+    writer.send("\ncp750.sys.fader 70\n")
+    assert await client._readline(0.1) == b""
+    assert await client._readline(0.1) == b"cp750.sys.fader 70"
+
+
+async def test_line_too_long() -> None:
+    """A reply without line ends is cut off instead of filling memory."""
+    unit = FakeCp750()
+    client = _client(unit)
+    await client.connect()
+    unit.writers[0].send("x" * (api.MAX_LINE_LENGTH + 10))
+
+    with pytest.raises(Cp750ConnectionError, match="too long"):
+        await client._readline(1)
+    assert not client.connected
+
+
+async def test_exit_uses_line_ending() -> None:
+    """The goodbye on disconnect uses the same line ending as the commands."""
+    unit = FakeCp750()
+    unit.command_end = b"\r"
+    client = _client(unit, line_ending="cr")
+    await client.connect()
+
+    await client.disconnect()
+    assert unit.received == ["exit"]

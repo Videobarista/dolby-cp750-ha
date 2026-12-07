@@ -15,6 +15,8 @@ CONF_SERIAL: Final = "serial"
 CONF_SNMP_ENABLED: Final = "snmp_enabled"
 CONF_SNMP_COMMUNITY: Final = "snmp_community"
 CONF_SNMP_VERSION: Final = "snmp_version"
+# Line ending the unit answers to ("lf", "crlf" or "cr"), found by the config flow.
+CONF_LINE_ENDING: Final = "line_ending"
 DEFAULT_SNMP_COMMUNITY: Final = "public"
 SNMP_PORT: Final = 161
 
@@ -23,6 +25,16 @@ CONF_SCAN_INTERVAL: Final = "scan_interval"
 DEFAULT_SCAN_INTERVAL: Final = 5
 MIN_SCAN_INTERVAL: Final = 2
 MAX_SCAN_INTERVAL: Final = 60
+# Highest fader level Home Assistant may set, 0.0 to 10.0 (protocol 0 to 100).
+CONF_MAX_FADER: Final = "max_fader"
+DEFAULT_MAX_FADER: Final = 10.0
+# Raise the fader in steps instead of jumping to a much higher level.
+CONF_FADER_RAMP: Final = "fader_ramp"
+DEFAULT_FADER_RAMP: Final = True
+# Largest single fader increase (protocol units, 10 = 1.0 on the front panel)
+# and the pause between ramp steps in seconds.
+RAMP_STEP: Final = 10
+RAMP_INTERVAL: Final = 0.15
 
 # Settings that rarely change (presets, delays, decode modes) are read at this
 # interval in seconds instead of on every poll.
@@ -87,9 +99,15 @@ DECODE_MODES: Final = (
 
 NON_SYNC_FORMATS: Final = ("60", "61", "70", "71", "73", "74", "75")
 
+# How a digital input handles a change of bitstream (process_mode_1-4 and
+# pcm_process_mode).
+PROCESS_MODES: Final = ("minimum_latency", "mute", "silent_switch")
+
 FADER_MAX: Final = 100
 DELAY_MAX: Final = 170
 SURROUND_DELAY_MAX: Final = 150
+SUBWOOFER_FILTER_MIN: Final = 50
+SUBWOOFER_FILTER_MAX: Final = 100
 
 # ---------------------------------------------------------------------------
 # SNMP (DOLBY-CP750-MIB). The MIB places cp750Root at { cinemaProcessors 2 };
