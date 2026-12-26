@@ -7,7 +7,7 @@ from typing import Any
 from unittest.mock import AsyncMock, PropertyMock, patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.dolby_cp750 import api, coordinator, snmp
 from custom_components.dolby_cp750.api import Cp750Client
@@ -98,6 +98,19 @@ def auto_enable_custom_integrations(
     ``no_real_connections`` comes first, so it is still active while the
     ``hass`` fixture shuts down.
     """
+
+
+@pytest.fixture(autouse=True)
+def found_units() -> Generator[AsyncMock]:
+    """Do not search the network of the computer that runs the tests.
+
+    Returns the mock, so a test can set what the search finds.
+    """
+    with patch(
+        "custom_components.dolby_cp750.config_flow.async_find_units",
+        AsyncMock(return_value={}),
+    ) as search:
+        yield search
 
 
 @pytest.fixture(autouse=True)

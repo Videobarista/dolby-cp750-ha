@@ -6,7 +6,7 @@ import asyncio
 from typing import Any
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.dolby_cp750.const import (
     CONF_FADER_RAMP,
@@ -17,6 +17,7 @@ from custom_components.dolby_cp750.const import (
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import ATTR_ENTITY_ID, STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 
 from .conftest import ENTRY_DATA, setup_integration
 from .fakes import SERIAL, FakeCp750, _range
@@ -109,12 +110,28 @@ async def test_ramp_stops_when_the_unit_refuses(
 async def test_ramp_stops_when_unit_is_gone(
     hass: HomeAssistant, fake_unit: FakeCp750, mock_config_entry: MockConfigEntry
 ) -> None:
-    """A unit that cannot be read does not get a ramp."""
+    """A unit that stops answering does not get a ramp, and the user is told."""
     await setup_integration(hass, mock_config_entry)
     fake_unit.drop_connections()
     fake_unit.online = False
 
+    with pytest.raises(HomeAssistantError) as raised:
+        await mock_config_entry.runtime_data.async_set_fader(100)
+    assert raised.value.translation_key == "command_failed"
+    assert fake_unit.value("cp750.sys.fader") == "70"
+
+
+async def test_ramp_skipped_quietly_while_unit_is_off(
+    hass: HomeAssistant, fake_unit: FakeCp750, mock_config_entry: MockConfigEntry
+) -> None:
+    """With the unit known to be off, a fader request is skipped without an error."""
+    await setup_integration(hass, mock_config_entry)
+    fake_unit.drop_connections()
+    fake_unit.online = False
+    await mock_config_entry.runtime_data.async_refresh()
+
     await mock_config_entry.runtime_data.async_set_fader(100)
+    await mock_config_entry.runtime_data.async_step_fader(5)
     assert fake_unit.value("cp750.sys.fader") == "70"
 
 
@@ -252,6 +269,8 @@ async def test_unusable_fader_value_from_unit(
     assert "volume_level" not in hass.states.get(MEDIA_PLAYER).attributes
 
     fake_unit.received.clear()
-    await _call(hass, "media_player", "volume_set", MEDIA_PLAYER, volume_level=0.9)
-    await _call(hass, "media_player", "volume_up", MEDIA_PLAYER)
+    for service, data in (("volume_set", {"volume_level": 0.9}), ("volume_up", {})):
+        with pytest.raises(HomeAssistantError) as raised:
+            await _call(hass, "media_player", service, MEDIA_PLAYER, **data)
+        assert raised.value.translation_key == "fader_unknown"
     assert _fader_writes(fake_unit) == []

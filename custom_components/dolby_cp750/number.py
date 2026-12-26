@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from homeassistant.components.number import NumberEntity, NumberEntityDescription, NumberMode
+from homeassistant.components.number import (
+    NumberDeviceClass,
+    NumberEntity,
+    NumberEntityDescription,
+    NumberMode,
+)
 from homeassistant.const import EntityCategory, UnitOfFrequency, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -87,6 +92,7 @@ NUMBERS: tuple[Cp750NumberDescription, ...] = (
             native_max_value=DELAY_MAX,
             native_step=1,
             native_unit_of_measurement=UnitOfTime.MILLISECONDS,
+            device_class=NumberDeviceClass.DURATION,
             entity_category=EntityCategory.CONFIG,
             entity_registry_enabled_default=False,
             mode=NumberMode.BOX,
@@ -101,6 +107,7 @@ NUMBERS: tuple[Cp750NumberDescription, ...] = (
         native_max_value=SURROUND_DELAY_MAX,
         native_step=1,
         native_unit_of_measurement=UnitOfTime.MILLISECONDS,
+        device_class=NumberDeviceClass.DURATION,
         entity_category=EntityCategory.CONFIG,
         entity_registry_enabled_default=False,
         mode=NumberMode.BOX,
@@ -113,6 +120,7 @@ NUMBERS: tuple[Cp750NumberDescription, ...] = (
         native_max_value=SUBWOOFER_FILTER_MAX,
         native_step=1,
         native_unit_of_measurement=UnitOfFrequency.HERTZ,
+        device_class=NumberDeviceClass.FREQUENCY,
         entity_category=EntityCategory.CONFIG,
         entity_registry_enabled_default=False,
         mode=NumberMode.BOX,

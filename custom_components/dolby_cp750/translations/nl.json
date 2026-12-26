@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Dolby CP750",
-        "description": "Maak verbinding met de ASCII-besturingspoort van een Dolby CP750-bioscoopprocessor. Met SNMP toont de integratie ook de signaalstatus van de ingangen, het bitstreamformaat, de decodeermodus, de uitgangsrelais en de meters.",
+        "description": "Gevonden CP750's op je netwerk: {found}. Staat de jouwe er niet bij, typ dan het adres; het fabrieksadres van Dolby is {default_host}. De integratie maakt verbinding met de ASCII-besturingspoort van de CP750-bioscoopprocessor. Met SNMP toont hij ook de signaalstatus van de ingangen, het bitstreamformaat, de decodeermodus, de uitgangsrelais en de meters.",
         "data": {
           "host": "Host",
           "port": "Poort",
@@ -11,7 +11,7 @@
           "snmp_community": "SNMP-community"
         },
         "data_description": {
-          "host": "IP-adres of hostnaam van de CP750.",
+          "host": "Kies een gevonden CP750, of typ het IP-adres of de hostnaam.",
           "port": "TCP-poort van de ASCII-besturing. De CP750 gebruikt 61408.",
           "snmp_enabled": "Lees de statusobjecten van de CP750-MIB via SNMP (UDP-poort 161).",
           "snmp_community": "Leescommunity van de SNMP-agent, meestal public. SNMP stuurt die als platte tekst, het is dus geen wachtwoord."
@@ -466,6 +466,9 @@
     },
     "invalid_fader_value": {
       "message": "{parameter} heeft een heel getal van {minimum} tot {maximum} nodig."
+    },
+    "fader_unknown": {
+      "message": "De faderstand van {name} is onbekend, dus hij is niet veranderd. De faderbeveiliging verplaatst alleen een fader die hij kan uitlezen."
     }
   },
   "services": {
@@ -486,6 +489,12 @@
           "description": "Stuur ook commando's die de instellingen resetten, het apparaat herstarten, de netwerkinstellingen wijzigen, het logboek wissen of de volledige commandoset vrijgeven."
         }
       }
+    }
+  },
+  "issues": {
+    "wrong_device": {
+      "title": "{name}: op {host} antwoordt een andere CP750",
+      "description": "De CP750 op {host} heeft een ander serienummer dan het apparaat waarvoor {name} is ingesteld, dus Home Assistant bedient hem niet. Dat gebeurt als het adres van een apparaat verandert, of als apparaten zijn verwisseld.\n\nGa naar Instellingen > Apparaten en diensten > Dolby CP750, open het menu van {name} en kies **Opnieuw configureren** om het juiste adres in te vullen. Is het apparaat bewust vervangen, verwijder dan de vermelding en voeg het nieuwe apparaat toe."
     }
   }
 }

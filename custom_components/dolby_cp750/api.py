@@ -376,3 +376,29 @@ class Cp750Client:
                 lines.append(text)
                 size += len(text)
         return lines
+
+
+async def async_identify_unit(
+    new_client: Callable[[str], Cp750Client],
+) -> tuple[Cp750Identity, str]:
+    """Identify a unit and find the line ending it answers to.
+
+    The manual does not say how a command must end, so LF, CRLF and CR are
+    tried in turn, each on its own connection that ends with "exit".
+    ``new_client`` returns a client for the given line ending.
+
+    Raises Cp750ConnectionError when nothing accepts the connection (a unit
+    that is off fails right away), and Cp750TimeoutError when something
+    accepts it but answers none of them like a CP750.
+    """
+    timeout_error: Cp750TimeoutError | None = None
+    for line_ending in LINE_ENDINGS:
+        client = new_client(line_ending)
+        try:
+            return await client.identify(), line_ending
+        except Cp750TimeoutError as err:
+            _LOGGER.debug("No answer from %s with line ending %s", client.host, line_ending)
+            timeout_error = err
+        finally:
+            await client.disconnect()
+    raise Cp750TimeoutError("No answer like a CP750 to any line ending") from timeout_error

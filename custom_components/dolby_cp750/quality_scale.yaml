@@ -2,7 +2,8 @@
 # https://developers.home-assistant.io/docs/core/integration-quality-scale/
 #
 # Custom integrations are not graded by Home Assistant; this file records how the
-# integration aligns with the Bronze tier. Higher tiers are not claimed.
+# integration aligns with the Bronze, Silver and Gold tiers. No official tier is
+# claimed. Platinum is not a goal.
 rules:
   # Bronze
   action-setup:
@@ -44,3 +45,83 @@ rules:
       fails setup. A unit that is switched off is normal in a projection booth, so
       the entry still loads, shows the unit as off and reconnects by itself.
   unique-config-entry: done
+
+  # Silver
+  action-exceptions:
+    status: done
+    comment: >-
+      send_command and entity actions raise translated errors when a command fails
+      while the unit should answer, or when a different CP750 answers at the address.
+      With the unit known to be switched off, a control used is skipped quietly
+      (logged at debug level): that is normal in a projection booth.
+  config-entry-unloading: done
+  docs-configuration-parameters:
+    status: done
+    comment: The options (polling interval, maximum fader level, ramping) are described in the README.
+  docs-installation-parameters:
+    status: done
+    comment: The fields of the setup form are described in the README.
+  entity-unavailable:
+    status: done
+    comment: >-
+      Controls and sensors are unavailable while the unit does not answer; the media
+      player shows off. SNMP entities are unavailable while SNMP does not answer.
+  integration-owner: done
+  log-when-unavailable:
+    status: done
+    comment: >-
+      The unit going offline and coming back are each logged once at info level. SNMP
+      that stops answering is logged once as a warning, its return once at info level.
+  parallel-updates: done
+  reauthentication-flow:
+    status: exempt
+    comment: >-
+      The CP750 control port has no authentication. The SNMP community is a read
+      setting, changed with Reconfigure.
+  test-coverage:
+    status: done
+    comment: Above 95 %, measured in the Tests workflow.
+
+  # Gold
+  devices: done
+  diagnostics: done
+  discovery:
+    status: exempt
+    comment: >-
+      A CP750 cannot be discovered: it has no mDNS, Bonjour or SSDP, DHCP is off by
+      default (Dolby gives it a fixed address in the cinema network) and there is no
+      verified MAC address prefix. Instead the "Add integration" form searches Home
+      Assistant's own network for units on the control port and lists them.
+  discovery-update-info:
+    status: exempt
+    comment: Without discovery there is no discovery information to update an entry from.
+  docs-data-update: done
+  docs-examples: done
+  docs-known-limitations: done
+  docs-supported-devices: done
+  docs-supported-functions: done
+  docs-troubleshooting: done
+  docs-use-cases: done
+  dynamic-devices:
+    status: exempt
+    comment: One entry is one CP750; the unit has no devices of its own that come and go.
+  entity-category: done
+  entity-device-class:
+    status: done
+    comment: >-
+      Connectivity, timestamp, enum, duration and frequency where they apply; the
+      fader level in dB and the meter readings have no matching device class.
+  entity-disabled-by-default: done
+  entity-translations: done
+  exception-translations: done
+  icon-translations: done
+  reconfiguration-flow: done
+  repair-issues:
+    status: done
+    comment: >-
+      A different CP750 at the configured address (another serial number) creates a
+      repair issue that explains how to fix it with Reconfigure; it is removed once
+      the right unit answers.
+  stale-devices:
+    status: exempt
+    comment: One device per entry, removed together with the entry.

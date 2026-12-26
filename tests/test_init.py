@@ -6,7 +6,7 @@ from datetime import timedelta
 import logging
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.dolby_cp750.const import (
     CONF_SCAN_INTERVAL,
@@ -20,6 +20,7 @@ from custom_components.dolby_cp750.const import (
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
@@ -247,12 +248,14 @@ async def test_wrong_unit_while_running(
     assert "999999" not in caplog.text
 
     fake_unit.received.clear()
-    await hass.services.async_call(
-        "media_player",
-        "volume_mute",
-        {"entity_id": MEDIA_PLAYER, "is_volume_muted": True},
-        blocking=True,
-    )
+    with pytest.raises(HomeAssistantError) as raised:
+        await hass.services.async_call(
+            "media_player",
+            "volume_mute",
+            {"entity_id": MEDIA_PLAYER, "is_volume_muted": True},
+            blocking=True,
+        )
+    assert raised.value.translation_key == "wrong_device"
     assert "cp750.sys.mute 1" not in fake_unit.received
 
 

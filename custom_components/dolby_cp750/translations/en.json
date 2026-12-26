@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Dolby CP750",
-        "description": "Connect to the ASCII control port of a Dolby CP750 cinema processor. With SNMP the integration also shows input signal status, bitstream format, decode mode, output relays and meters.",
+        "description": "CP750 units found on your network: {found}. If yours is not in the list, type its address; Dolby's factory address is {default_host}. The integration connects to the ASCII control port of the CP750 cinema processor. With SNMP it also shows input signal status, bitstream format, decode mode, output relays and meters.",
         "data": {
           "host": "Host",
           "port": "Port",
@@ -11,7 +11,7 @@
           "snmp_community": "SNMP community"
         },
         "data_description": {
-          "host": "IP address or host name of the CP750.",
+          "host": "Pick a CP750 that was found, or type its IP address or host name.",
           "port": "TCP port of the ASCII control interface. The CP750 uses 61408.",
           "snmp_enabled": "Read the status objects of the CP750 MIB over SNMP (UDP port 161).",
           "snmp_community": "Read community of the SNMP agent, usually public. SNMP sends it as plain text, so it is not a password."
@@ -466,6 +466,9 @@
     },
     "invalid_fader_value": {
       "message": "{parameter} needs a whole number from {minimum} to {maximum}."
+    },
+    "fader_unknown": {
+      "message": "The fader level of {name} is unknown, so it was not changed. The fader protection only moves a fader it can read."
     }
   },
   "services": {
@@ -486,6 +489,12 @@
           "description": "Also send commands that reset the settings, restart the unit, change its network settings, erase its log or unlock the full command set."
         }
       }
+    }
+  },
+  "issues": {
+    "wrong_device": {
+      "title": "{name}: a different CP750 answers at {host}",
+      "description": "The CP750 that answers at {host} has another serial number than the unit {name} was set up for, so Home Assistant does not control it. This happens when the address of a unit changes, or when units are swapped.\n\nGo to Settings > Devices & services > Dolby CP750, open the menu of {name} and choose **Reconfigure** to enter the right address. If the unit was replaced on purpose, delete the entry and add the new unit."
     }
   }
 }

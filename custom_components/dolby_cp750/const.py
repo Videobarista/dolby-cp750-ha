@@ -11,6 +11,10 @@ DEFAULT_NAME: Final = "Dolby CP750"
 
 # Connection settings.
 DEFAULT_PORT: Final = 61408
+# Factory address of the CP750 in the Dolby Digital Cinema private network
+# (installation manual: 192.168.x.136 with DHCP off). Only shown as a
+# suggestion in the "Add integration" form when the search finds nothing.
+DEFAULT_HOST: Final = "192.168.1.136"
 CONF_SERIAL: Final = "serial"
 CONF_SNMP_ENABLED: Final = "snmp_enabled"
 CONF_SNMP_COMMUNITY: Final = "snmp_community"

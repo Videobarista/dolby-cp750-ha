@@ -6,17 +6,31 @@
 [![HACS validation](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/hacs.yml/badge.svg?branch=main)](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/hacs.yml)
 [![CodeQL](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/codeql.yml)
 [![Tests](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/tests.yml)
+[![Local only](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/local-only.yml/badge.svg?branch=main)](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/local-only.yml)
+[![IoT class](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FVideobarista%2Fdolby-cp750-ha%2Fmain%2Fcustom_components%2Fdolby_cp750%2Fmanifest.json&query=%24.iot_class&label=IoT%20class&color=41BDF5)](#local-only)
 [![HACS custom](https://img.shields.io/badge/HACS-custom-41BDF5.svg)](https://hacs.xyz/docs/faq/custom_repositories)
-[![Quality scale: Bronze (aligned)](https://img.shields.io/badge/quality%20scale-bronze%20(aligned)-cd7f32.svg)](https://developers.home-assistant.io/docs/core/integration-quality-scale/)
+[![Quality scale: Gold (aligned)](https://img.shields.io/badge/quality%20scale-gold%20(aligned)-ffd700.svg)](#quality-scale)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Videobarista&repository=dolby-cp750-ha&category=integration)
 
-> **Note:** this is version 1.2.1, built from the Dolby documentation; it still has to be tested on a real CP750.
+> **Note:** this is version 1.3.0, built from the Dolby documentation; it still has to be tested on a real CP750.
 
 Control a **Dolby CP750** digital cinema processor from Home Assistant: fader, mute,
 input selection, decode modes and fader presets over the CP750's ASCII control
 protocol, plus signal status, bitstream format, output relays and meters over SNMP.
+Everything stays on your own network: no cloud, no vendor software in between.
+
+> This is an independent community project. It is **not affiliated with, endorsed by,
+> sponsored by or supported by** Dolby Laboratories. See [Disclaimer](#disclaimer).
+
+## Supported devices
+
+- **Dolby CP750** digital cinema processor, with any firmware that has the ASCII control
+  protocol on TCP port 61408 and the `DOLBY-CP750-MIB` SNMP agent. The integration was built
+  from the manual and the release notes of firmware 1.2.8.3.
+- Other Dolby cinema processors are not supported.
+- One entry controls one CP750. Add an entry per auditorium.
 
 ## Entities
 
@@ -61,7 +75,7 @@ With SNMP enabled (the default):
 
 The device shows the firmware version and serial number of the unit.
 
-## How it works
+## How data is updated
 
 - **Control** uses the ASCII protocol on TCP port **61408** (CP750 manual, section 7.2).
   The integration keeps one connection open, because the CP750 allows 20 TCP sessions and
@@ -73,19 +87,26 @@ The device shows the firmware version and serial number of the unit.
 - **Status** comes from the CP750 SNMP agent (UDP port 161, community `public` by default),
   using the objects of `DOLBY-CP750-MIB`. SNMP v2c is tried first, then v1.
 - **Switched off is normal.** A unit that does not answer is shown as off and is picked up
-  again as soon as it answers; this is logged at debug level only. The CP750 has no power
+  again as soon as it answers; going offline and coming back are each logged once at info
+  level. Controls used while the unit is off are skipped quietly. The CP750 has no power
   command, so the integration cannot switch it on or off. Use a switched outlet for that.
 - **Line endings.** The manual does not say how a command line must end. While you add the
   unit, the integration tries LF, CRLF and CR and keeps the one the unit answers to. Replies
   ending in CR, LF or CRLF are all understood.
-- **Fader protection.** Home Assistant never sets the fader above the maximum from the options,
-  and an increase of more than 1.0 goes up in steps of 1.0, so a volume slider dragged to the
-  top does not hit the room at once. Lowering the fader is never delayed. This covers the
-  media player, the Fader entity, volume up, automations and fader commands sent with
-  `send_command`, not the front panel. When the input changes, the CP750 itself decides the
-  level (fader presets); the integration does not correct it.
 - If a parameter does not answer twice in a row (older firmware), the entities that use it
   become unavailable and one warning is logged.
+- **The CP750 does not push changes**, so a change made on the front panel shows up at the
+  next poll.
+
+## Fader protection
+
+Home Assistant never sets the fader above the maximum from the options, and an increase of
+more than 1.0 goes up in steps of 1.0, so a volume slider dragged to the top does not hit the
+room at once. Lowering the fader is never delayed. This covers the media player, the Fader
+entity, volume up, automations and fader commands sent with `send_command`, not the front
+panel. When the input changes, the CP750 itself decides the level (fader presets); the
+integration does not correct it. If the unit reports a fader value Home Assistant cannot
+read, the fader is not moved and you get an error instead.
 
 ## Actions
 
@@ -127,6 +148,87 @@ data:
   option: 4_discrete_sur
 ```
 
+## Use cases
+
+- **Start of show:** one button or a cue from your show automation puts the CP750 on the
+  cinema server input at reference level (7.0), so every show starts the same.
+- **Lobby or booth dashboard:** see at a glance per auditorium whether sound is on, which
+  input and format are playing and at what level, without walking into the booth.
+- **Signal watch:** get a notification when the digital input of a running show loses its
+  signal, before the audience complains.
+- **Safe volume for staff:** a maximum fader level and ramping keep a dashboard slider or a
+  mistyped automation from blasting the room.
+- **Events and hires:** recall the microphone input or the non-sync input for a talk or
+  walk-in music, and back to the server for the film.
+
+## Examples
+
+### Start of show: server input at reference level
+
+```yaml
+automation:
+  - alias: "Auditorium 1: sound ready for the show"
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.show_auditorium_1
+        to: "on"
+    actions:
+      - action: select.select_option
+        target:
+          entity_id: select.dolby_cp750_input
+        data:
+          option: dig_1
+      - action: number.set_value
+        target:
+          entity_id: number.dolby_cp750_fader
+        data:
+          value: 7.0
+      - action: switch.turn_off
+        target:
+          entity_id: switch.dolby_cp750_mute
+```
+
+### Notify when the show input loses its signal
+
+```yaml
+automation:
+  - alias: "Auditorium 1: digital input lost"
+    triggers:
+      - trigger: state
+        entity_id: sensor.dolby_cp750_digital_1_signal
+        from: valid
+        for: "00:00:05"
+    conditions:
+      - condition: state
+        entity_id: select.dolby_cp750_input
+        state: dig_1
+    actions:
+      - action: notify.notify
+        data:
+          message: "Auditorium 1: the CP750 lost the signal on Digital 1."
+```
+
+### Walk-in music on the non-sync input, quieter
+
+```yaml
+script:
+  walk_in_music:
+    sequence:
+      - action: media_player.select_source
+        target:
+          entity_id: media_player.dolby_cp750
+        data:
+          source: Non-sync
+      - action: media_player.volume_set
+        target:
+          entity_id: media_player.dolby_cp750
+        data:
+          volume_level: 0.5
+```
+
+The media player volume is the fader divided by 10: `0.5` is fader 5.0, `0.7` is reference
+level.
+
 ## Security
 
 The CP750 has no login on its control port, and SNMP v1/v2c sends everything in plain text.
@@ -141,6 +243,8 @@ firmware, so the network around the unit is the real protection:
 - Do not give the CP750 internet access.
 - The CP750 accepts 20 control sessions and drops the oldest when a 21st connects; the
   integration uses one.
+- Only while the "Add integration" form opens, the integration looks for units on Home
+  Assistant's own private network (TCP 61408, at most 512 addresses, never public ones).
 
 Within the integration, everything the unit sends is treated as untrusted, for the case that
 something else on the network answers instead of the CP750:
@@ -173,11 +277,18 @@ Assistant configuration and restart.
 
 **Settings → Devices & services → Add integration → Dolby CP750**
 
+The CP750 has a fixed address and does not announce itself on the network, so Home Assistant
+cannot discover it by itself. Instead, when you open the form, the integration searches Home
+Assistant's own network for CP750 units on the control port and lists them with their
+firmware version. Pick yours, or type the address if it is not listed (for example when the
+CP750 is in another network than Home Assistant). Without a unit found, Dolby's factory
+address `192.168.1.136` is filled in.
+
 | Field | Description |
 | --- | --- |
-| Host | IP address or host name of the CP750 (factory default `192.168.1.136`) |
-| Port | 61408 |
-| Use SNMP | Read signal status, bitstream format, decode mode, relays and meters |
+| Host | A CP750 from the list, or its IP address or host name |
+| Port | TCP port of the ASCII control protocol: 61408 |
+| Use SNMP | Read signal status, bitstream format, decode mode, relays and meters (UDP 161) |
 | SNMP community | Read community, usually `public` |
 
 The unit must be switched on and reachable while you add it. Use **Reconfigure** on the
@@ -204,8 +315,37 @@ line ending again.
 - The CP750 also has a "full command set" (EQ, room calibration, more status) that an older
   edition of the manual describes. It is not part of this integration because its details
   differ between editions of the manual; `send_command` can be used to explore it.
-- The CP750 does not push changes, so a change made on the front panel shows up at the next
-  poll.
+- Only one CP750 can be found per address, and only in Home Assistant's own network; a unit
+  in another network or VLAN has to be added by its address.
+
+## Troubleshooting
+
+| What you see | What to check |
+| --- | --- |
+| *Cannot connect* while adding | The CP750 is on, the address is right, and TCP port 61408 is allowed from Home Assistant (VLAN, firewall). |
+| *Not a CP750* while adding | Something else answers on that address and port. Check the address; the CP750 uses port 61408. |
+| *SNMP does not answer* while adding | SNMP is reachable on UDP 161 and the community is right, or switch SNMP off; control works without it. |
+| The unit is not in the list | It is in another network than Home Assistant, or it was off. Type its address. |
+| Everything shows unavailable, the player shows off | The unit is off or unreachable; it comes back by itself. Check **Connection** (diagnostic). |
+| A repair says a different CP750 answers | The address now leads to another unit (another serial number). Use **Reconfigure** to enter the right address. |
+| One entity stays unavailable | The firmware does not answer that parameter; see the warning in the log. Reload the entry after a firmware update. |
+| The fader does not go higher | The maximum fader level in the options. Increases above 1.0 go up in steps. |
+| SNMP entities are unavailable, controls work | SNMP stopped answering: check the community, UDP 161 and that SNMP is on in the CP750. |
+
+For a closer look, enable debug logging on the integration page (**Enable debug logging**),
+reproduce the problem and disable it again to download the log, or download the diagnostics
+from the device page. Both leave out the address, serial number, SNMP community, network
+settings, asset tag and MAC addresses (serial numbers in the log show only their last four
+characters). Please attach them to an [issue](https://github.com/Videobarista/dolby-cp750-ha/issues).
+
+## Local only
+
+The integration only talks to your CP750: TCP port 61408 and UDP port 161 at the address you
+configured and, while the "Add integration" form opens, the search on Home Assistant's own
+private network. It needs no internet, cloud account or vendor software, opens no ports and
+has no Python requirements. The **Local only** workflow checks this on every change with
+[`scripts/check_local_only.py`](scripts/check_local_only.py) (manifest, imports, listeners and
+hard-coded addresses), and the tests record every connection the integration tries to open.
 
 ## Removal
 
@@ -219,16 +359,17 @@ Nothing is changed on the CP750 itself.
 
 ## Quality scale
 
-This integration is aligned with the **Bronze** tier of the
+This integration is aligned with the **Gold** tier (and so Bronze and Silver) of the
 [Home Assistant integration quality scale](https://developers.home-assistant.io/docs/core/integration-quality-scale/).
 Home Assistant only grades integrations that ship with Home Assistant itself, so this is a
-self-assessment, not an official rating. The status per rule is recorded in
+self-assessment, not an official rating. The status per rule, with the reason for every
+exemption (for example discovery: the CP750 cannot announce itself), is recorded in
 [`quality_scale.yaml`](custom_components/dolby_cp750/quality_scale.yaml).
 
 ## Development
 
-The tests use [pytest-homeassistant-custom-component](https://github.com/MatthewFlamm/pytest-homeassistant-custom-component)
-and run on every push. They talk to an in-memory CP750 and SNMP agent that follow the
+The tests use Home Assistant's own test package (`pytest-homeassistant`, on the same version
+as Home Assistant) and run on every push, with coverage. They talk to an in-memory CP750 and SNMP agent that follow the
 manual and the MIB. `tests/test_fuzz.py` also feeds the reply parser and the SNMP decoder a
 few thousand random and mutated inputs with a fixed seed, so every run is the same and takes
 a few seconds. To run them locally (Python 3.14):
@@ -246,9 +387,12 @@ pytest --cov --cov-report=term-missing
   was checked against [cp750-java](https://github.com/Cybso/cp750-java) by Roland Tapken,
   the library behind the openHAB DolbyCP binding.
 
-The icon and logo are generic drawings made for this project; they are not Dolby logos.
-Dolby is a trademark of Dolby Laboratories. This project is not affiliated with or endorsed
-by Dolby Laboratories.
+## Disclaimer
+
+This is an independent community project. It is not affiliated with, endorsed by, sponsored
+by or supported by Dolby Laboratories. Dolby is a trademark of Dolby Laboratories. The icon
+and logo are generic drawings made for this project; they are not Dolby logos. Use it at your
+own risk: you are responsible for the sound level in your auditorium.
 
 ## License
 

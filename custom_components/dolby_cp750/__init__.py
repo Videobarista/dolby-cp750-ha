@@ -5,7 +5,7 @@ from __future__ import annotations
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT, EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import Event, HomeAssistant
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
 
 from .api import DEFAULT_LINE_ENDING, Cp750Client
@@ -93,8 +93,18 @@ async def _async_update_listener(hass: HomeAssistant, entry: Cp750ConfigEntry) -
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: Cp750ConfigEntry) -> bool:
-    """Unload a config entry and close the connection to the unit."""
+    """Unload a config entry and close the connection to the unit.
+
+    A repair issue about a different unit at the address is removed too; it
+    comes back on the next setup if the address is still wrong.
+    """
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         await entry.runtime_data.client.disconnect()
+        ir.async_delete_issue(hass, DOMAIN, entry.runtime_data.wrong_device_issue_id)
     return unload_ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: Cp750ConfigEntry) -> None:
+    """Remove the repair issue of a deleted entry, also when its setup had failed."""
+    ir.async_delete_issue(hass, DOMAIN, f"wrong_device_{entry.entry_id}")

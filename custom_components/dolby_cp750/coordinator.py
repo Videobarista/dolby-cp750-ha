@@ -11,8 +11,8 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryError
-from homeassistant.helpers import device_registry as dr
+from homeassistant.exceptions import ConfigEntryError, HomeAssistantError
+from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
@@ -196,14 +196,38 @@ class Cp750Coordinator(DataUpdateCoordinator[Cp750Data]):
                     mask_serial(identity.serial),
                     mask_serial(expected),
                 )
+                self._async_create_wrong_device_issue()
             self._wrong_device = True
             return
+        # The right unit answers: clear an issue left by an earlier setup or run.
+        ir.async_delete_issue(self.hass, DOMAIN, self.wrong_device_issue_id)
         self._wrong_device = False
 
         if identity != self.identity:
             self.identity = identity
             self.device_info = self._build_device_info()
             self._async_update_device_registry()
+
+    @property
+    def wrong_device_issue_id(self) -> str:
+        """Return the ID of the repair issue for a different unit at the address."""
+        return f"wrong_device_{self.config_entry.entry_id}"
+
+    @callback
+    def _async_create_wrong_device_issue(self) -> None:
+        """Tell the user in Repairs that the address leads to another unit."""
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            self.wrong_device_issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key="wrong_device",
+            translation_placeholders={
+                "name": self.config_entry.title,
+                "host": self.client.host,
+            },
+        )
 
     @callback
     def _async_update_device_registry(self) -> None:
@@ -238,8 +262,10 @@ class Cp750Coordinator(DataUpdateCoordinator[Cp750Data]):
         except Cp750Error as err:
             await self.client.disconnect()
             if self._was_reachable is not False:
-                _LOGGER.debug(
-                    "CP750 at %s is not responding, reporting it as off: %s",
+                # Logged once; a unit that is switched off is a normal situation.
+                _LOGGER.info(
+                    "%s at %s is not responding, showing it as off: %s",
+                    self.config_entry.title,
                     self.client.host,
                     err,
                 )
@@ -252,7 +278,7 @@ class Cp750Coordinator(DataUpdateCoordinator[Cp750Data]):
             )
 
         if self._was_reachable is False:
-            _LOGGER.debug("CP750 at %s is responding again", self.client.host)
+            _LOGGER.info("%s at %s is responding again", self.config_entry.title, self.client.host)
         self._was_reachable = True
 
         data = Cp750Data(
@@ -331,16 +357,34 @@ class Cp750Coordinator(DataUpdateCoordinator[Cp750Data]):
     # Commands
     # ------------------------------------------------------------------
 
+    @property
+    def known_off(self) -> bool:
+        """Return True when the last poll found the unit switched off or unreachable."""
+        return self.data is not None and not self.data.reachable
+
+    def _command_failed(self, err: Cp750Error) -> HomeAssistantError:
+        """Return the error for a command that could not be sent to a unit that is on."""
+        return HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="command_failed",
+            translation_placeholders={"name": self.config_entry.title, "error": str(err)},
+        )
+
     async def async_set(self, key: str, value: str | int) -> str | None:
         """Set a parameter and show the value the unit reports back.
 
-        Returns the reported value, or None when the command could not be sent.
-        Pressing a control while the unit is switched off is normal operation,
-        so failures are logged at debug level and the next poll shows the truth.
+        Returns the reported value. Pressing a control while the unit is known
+        to be switched off is normal operation: that is logged at debug level,
+        returns None and the next poll shows the truth. A command that fails
+        while the unit should answer raises a translated HomeAssistantError, and
+        so does any command while a different CP750 answers at the address.
         """
         if self._wrong_device:
-            _LOGGER.debug("Not sending %s to %s: a different CP750 answers there", key, value)
-            return None
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="wrong_device",
+                translation_placeholders={"host": self.client.host},
+            )
         try:
             reported = {key: await self.client.set(key, value)}
             if key == KEY_INPUT_MODE:
@@ -348,9 +392,11 @@ class Cp750Coordinator(DataUpdateCoordinator[Cp750Data]):
                 for extra in (KEY_FADER, KEY_MUTE):
                     reported[extra] = await self.client.query(extra)
         except Cp750Error as err:
-            _LOGGER.debug("Could not set %s to %s on %s: %s", key, value, self.client.host, err)
             await self.async_request_refresh()
-            return None
+            if self.known_off:
+                _LOGGER.debug("Not set %s to %s: %s is off: %s", key, value, self.client.host, err)
+                return None
+            raise self._command_failed(err) from err
 
         if reported[key] != str(value) and value != "last":
             _LOGGER.debug("The CP750 kept %s at %s instead of %s", key, reported[key], value)
@@ -363,17 +409,26 @@ class Cp750Coordinator(DataUpdateCoordinator[Cp750Data]):
     async def _async_read_fader(self) -> int | None:
         """Read the current fader value from the unit.
 
-        A value outside 0-100 counts as unknown, so a misbehaving unit cannot
-        steer the fader protection.
+        Returns None when the unit is known to be off, so the action is skipped
+        quietly. Raises a translated HomeAssistantError when a unit that should
+        answer does not, or reports a value outside 0-100: such a value counts
+        as unknown, so a misbehaving unit cannot steer the fader protection.
         """
         try:
             raw = await self.client.query(KEY_FADER)
         except Cp750Error as err:
-            _LOGGER.debug("Could not read the fader of %s: %s", self.client.host, err)
-            return None
+            if self.known_off:
+                _LOGGER.debug("Could not read the fader of %s: %s", self.client.host, err)
+                return None
+            raise self._command_failed(err) from err
         value = parse_fader(raw)
         if value is None:
             _LOGGER.debug("Ignoring fader value %r from %s", raw[:20], self.client.host)
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="fader_unknown",
+                translation_placeholders={"name": self.config_entry.title},
+            )
         return value
 
     async def async_set_fader(self, target: int, current: int | None = None) -> None:
