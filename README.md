@@ -1,6 +1,7 @@
 # Dolby CP750 for Home Assistant
 
-<!-- ha-marketplace:exclude-start -->
+⭐ **Using or liking this integration? Give it a star on [GitHub](https://github.com/Videobarista/dolby-cp750-ha)**, it helps others find it.
+
 [![Release](https://img.shields.io/github/v/release/Videobarista/dolby-cp750-ha?display_name=tag)](https://github.com/Videobarista/dolby-cp750-ha/releases)
 [![Ruff](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/ruff.yml/badge.svg?branch=main)](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/ruff.yml)
 [![Hassfest](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/hassfest.yml/badge.svg?branch=main)](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/hassfest.yml)
@@ -12,10 +13,11 @@
 [![Quality scale: Gold (aligned)](https://img.shields.io/badge/quality%20scale-gold%20(aligned)-ffd700.svg)](#quality-scale)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
+<!-- ha-marketplace:exclude-start -->
 [![Open in the Home Assistant Marketplace](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Videobarista&repository=dolby-cp750-ha&category=integration)
 <!-- ha-marketplace:exclude-end -->
 
-> **Note:** this is version 1.4.0, built from the Dolby documentation; it still has to be tested on a real CP750 (waiting for unit).
+> **Note:** this is version 1.4.1, built from the Dolby documentation; it still has to be tested on a real CP750 (waiting for unit).
 
 Control a **Dolby CP750** digital cinema processor from Home Assistant: fader, mute,
 input selection, decode modes and fader presets over the CP750's ASCII control
@@ -384,7 +386,6 @@ self-assessment, not an official rating. The status per rule, with the reason fo
 exemption (for example discovery: the CP750 cannot announce itself), is recorded in
 [`quality_scale.yaml`](custom_components/dolby_cp750/quality_scale.yaml).
 
-<!-- ha-marketplace:exclude-start -->
 ## Development
 
 The tests use Home Assistant's own test package (`pytest-homeassistant`, on the same version
@@ -397,7 +398,6 @@ a few seconds. To run them locally (Python 3.14):
 pip install -r requirements_test.txt
 pytest --cov --cov-report=term-missing
 ```
-<!-- ha-marketplace:exclude-end -->
 
 ## Credits
 
