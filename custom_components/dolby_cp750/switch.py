@@ -40,7 +40,7 @@ SWITCHES: tuple[Cp750SwitchDescription, ...] = (
         for suffix, source in PRESET_INPUTS.items()
     ),
     *(
-        # "n_a" (no Dolby Digital signal) shows as unknown.
+        # "n_a" (no Dolby Digital signal) makes the switch unavailable.
         Cp750SwitchDescription(
             key=f"dolby_digital_dialnorm_{number}",
             parameter=f"cp750.sys.dolby_digital_dialnorm_{number}",
@@ -90,8 +90,17 @@ class Cp750Switch(Cp750ProtocolEntity, SwitchEntity):
         self.entity_description = description
 
     @property
+    def available(self) -> bool:
+        """Available only while the unit reports on or off.
+
+        Dialnorm reports ``n_a`` without a Dolby Digital signal; the switch is
+        unavailable then instead of showing a guessed position.
+        """
+        return super().available and self.is_on is not None
+
+    @property
     def is_on(self) -> bool | None:
-        """Return the state; other values (such as n_a) are unknown."""
+        """Return the state; None for other values (such as n_a)."""
         raw = self.raw_value
         if raw is None:
             return None

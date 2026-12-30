@@ -131,9 +131,10 @@ async def test_meters_when_enabled(
     assert hass.states.get("number.dolby_cp750_delay_analog").state == "0"
     assert hass.states.get("number.dolby_cp750_surround_delay").state == "20"
     assert hass.states.get("select.dolby_cp750_non_sync_format").state == "60"
-    # "n_a" is a state, not a choice: it shows as unknown.
+    # "n_a" is a state, not a choice: the control is unavailable until a real value.
     assert (
-        hass.states.get("select.dolby_cp750_dolby_digital_decode_mode_digital_1").state == "unknown"
+        hass.states.get("select.dolby_cp750_dolby_digital_decode_mode_digital_1").state
+        == STATE_UNAVAILABLE
     )
 
 
@@ -314,7 +315,9 @@ async def test_unsupported_parameter(
     fake_unit.remove("cp750.sys.power_on_input")
     await setup_integration(hass, mock_config_entry)
     coordinator = mock_config_entry.runtime_data
-    assert hass.states.get("select.dolby_cp750_power_on_input").state == "unknown"
+    # Without a value the control is unavailable straight away.
+    assert hass.states.get("select.dolby_cp750_power_on_input").state == STATE_UNAVAILABLE
+    assert "does not answer cp750.sys.power_on_input" not in caplog.text
 
     await coordinator.async_refresh()
     await hass.async_block_till_done()

@@ -15,13 +15,8 @@ from homeassistant.core import (
     SupportsResponse,
     callback,
 )
-from homeassistant.exceptions import (
-    HomeAssistantError,
-    ServiceValidationError,
-    Unauthorized,
-    UnknownUser,
-)
-from homeassistant.helpers import config_validation as cv
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import config_validation as cv, service
 
 from .api import MAX_COMMAND_LENGTH, Cp750Error
 from .const import DESTRUCTIVE_KEYS, DOMAIN, FADER_MAX, KEY_FADER, KEY_FADER_DELTA, PRESET_INPUTS
@@ -86,18 +81,11 @@ def _fader_value(key: str, argument: str) -> int:
 async def _async_send_command(call: ServiceCall) -> ServiceResponse:
     """Send one raw command line to the unit and return the reply lines.
 
-    Raw commands can change network settings or restart the unit, so only
-    administrators (and automations, which have no user) may use this action.
-    Commands that reset, restart or re-address the unit also need
-    ``allow_destructive``, and fader commands keep to the fader protection.
+    Only administrators reach this function: Home Assistant refuses everyone
+    else (see async_setup_services). Commands that reset, restart or
+    re-address the unit also need ``allow_destructive``, and fader commands
+    keep to the fader protection.
     """
-    if call.context.user_id:
-        user = await call.hass.auth.async_get_user(call.context.user_id)
-        if user is None:
-            raise UnknownUser(context=call.context)
-        if not user.is_admin:
-            raise Unauthorized(context=call.context)
-
     entry = _get_entry(call.hass, call.data[ATTR_CONFIG_ENTRY_ID])
     command: str = call.data[ATTR_COMMAND].strip()
     if not command or not all(" " <= char <= "~" for char in command):
@@ -136,8 +124,18 @@ async def _async_send_command(call: ServiceCall) -> ServiceResponse:
 
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
-    """Register the integration's actions."""
-    hass.services.async_register(
+    """Register the integration's actions.
+
+    Raw commands can change network settings or restart the unit, so
+    send_command is an admin action: Home Assistant itself refuses every
+    signed-in user who is not an administrator, before the command is even
+    looked at. Automations and scripts still can run it, because they run
+    without a signed-in user. The action addresses a unit by its config entry
+    rather than by an entity, so it is a domain-level admin action; the
+    admin_only option of entity actions does the same for entity actions.
+    """
+    service.async_register_admin_service(
+        hass,
         DOMAIN,
         SERVICE_SEND_COMMAND,
         _async_send_command,

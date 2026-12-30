@@ -474,7 +474,7 @@
   "services": {
     "send_command": {
       "name": "Commando sturen",
-      "description": "Stuurt één regel van het CP750 ASCII-protocol en geeft de antwoordregels terug. Handig om te testen en voor instellingen zonder entiteit. Fadercommando's houden zich aan de faderbeveiliging; commando's die het apparaat resetten, herstarten of een ander adres geven, hebben Destructieve commando's toestaan nodig.",
+      "description": "Stuurt één regel van het CP750 ASCII-protocol en geeft de antwoordregels terug. Handig om te testen en voor instellingen zonder entiteit. Fadercommando's houden zich aan de faderbeveiliging; commando's die het apparaat resetten, herstarten of een ander adres geven, hebben Destructieve commando's toestaan nodig. Alleen beheerders kunnen deze actie uitvoeren.",
       "fields": {
         "config_entry_id": {
           "name": "CP750",

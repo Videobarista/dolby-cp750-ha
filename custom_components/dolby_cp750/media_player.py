@@ -22,6 +22,12 @@ from .fader import parse_fader
 # request must be able to take over from a fader ramp that is still running.
 PARALLEL_UPDATES = 0
 
+SUPPORTED_FEATURES = (
+    MediaPlayerEntityFeature.VOLUME_SET
+    | MediaPlayerEntityFeature.VOLUME_MUTE
+    | MediaPlayerEntityFeature.VOLUME_STEP
+    | MediaPlayerEntityFeature.SELECT_SOURCE
+)
 SOURCE_LIST = [SOURCE_NAMES[value] for value in INPUTS]
 _SOURCES_BY_NAME = {name: value for value, name in SOURCE_NAMES.items()}
 
@@ -45,12 +51,6 @@ class Cp750MediaPlayer(Cp750Entity, MediaPlayerEntity):
     _attr_name = None
     _attr_translation_key = "processor"
     _attr_device_class = MediaPlayerDeviceClass.RECEIVER
-    _attr_supported_features = (
-        MediaPlayerEntityFeature.VOLUME_SET
-        | MediaPlayerEntityFeature.VOLUME_MUTE
-        | MediaPlayerEntityFeature.VOLUME_STEP
-        | MediaPlayerEntityFeature.SELECT_SOURCE
-    )
     _attr_source_list = SOURCE_LIST
     # One step is 0.1 on the CP750 fader.
     _attr_volume_step = 1 / FADER_MAX
@@ -62,6 +62,29 @@ class Cp750MediaPlayer(Cp750Entity, MediaPlayerEntity):
         unreachable, so a unit that is switched off shows as off.
         """
         super().__init__(coordinator, "media_player")
+
+    @property
+    def supported_features(self) -> MediaPlayerEntityFeature:
+        """Offer a control only while the unit reports the value behind it.
+
+        While the unit answers, the volume slider and buttons need a readable
+        fader, mute needs a known mute state and the source list a known input,
+        so no control starts from a made-up value. While the unit is off every
+        control stays listed: the player shows off, and a command for a unit
+        that is off is skipped quietly, as for the other entities.
+        """
+        features = SUPPORTED_FEATURES
+        if not self.coordinator.data.reachable:
+            return features
+        if self.volume_level is None:
+            features &= ~(
+                MediaPlayerEntityFeature.VOLUME_SET | MediaPlayerEntityFeature.VOLUME_STEP
+            )
+        if self.is_volume_muted is None:
+            features &= ~MediaPlayerEntityFeature.VOLUME_MUTE
+        if self.source is None:
+            features &= ~MediaPlayerEntityFeature.SELECT_SOURCE
+        return features
 
     @property
     def state(self) -> MediaPlayerState:
@@ -78,11 +101,10 @@ class Cp750MediaPlayer(Cp750Entity, MediaPlayerEntity):
 
     @property
     def is_volume_muted(self) -> bool | None:
-        """Return True when the unit is muted."""
+        """Return True when the unit is muted; None for any value other than 0 or 1."""
         if not self.coordinator.data.reachable:
             return None
-        value = self.coordinator.data.values.get(KEY_MUTE)
-        return None if value is None else value == "1"
+        return {"0": False, "1": True}.get(self.coordinator.data.values.get(KEY_MUTE, ""))
 
     @property
     def source(self) -> str | None:

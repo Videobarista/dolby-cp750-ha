@@ -474,7 +474,7 @@
   "services": {
     "send_command": {
       "name": "Send command",
-      "description": "Sends one line of the CP750 ASCII protocol and returns the reply lines. Useful for testing and for settings that have no entity. Fader commands keep to the fader protection; commands that reset, restart or re-address the unit need Allow destructive commands.",
+      "description": "Sends one line of the CP750 ASCII protocol and returns the reply lines. Useful for testing and for settings that have no entity. Fader commands keep to the fader protection; commands that reset, restart or re-address the unit need Allow destructive commands. Only administrators can run it.",
       "fields": {
         "config_entry_id": {
           "name": "CP750",

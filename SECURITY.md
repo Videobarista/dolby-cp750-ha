@@ -6,8 +6,8 @@ Only the latest release receives fixes.
 
 | Version | Supported |
 | ------- | --------- |
-| 1.3.x   | Yes       |
-| < 1.3   | No        |
+| 1.4.x   | Yes       |
+| < 1.4   | No        |
 
 ## Reporting a vulnerability
 
@@ -28,8 +28,8 @@ You can expect a first reply within a week.
 - The integration opens no ports and needs no internet access. Only while the "Add
   integration" form opens does it look for units on Home Assistant's own private network
   (TCP 61408, at most 512 addresses); the Local only workflow checks this on every change.
-- The `dolby_cp750.send_command` action is limited to Home Assistant administrators (and
-  automations). Commands that reset, restart or re-address the unit need
+- The `dolby_cp750.send_command` action is an admin action: Home Assistant itself refuses it
+  for every user who is not an administrator (automations and scripts can still use it). Commands that reset, restart or re-address the unit need
   `allow_destructive: true`, and fader commands keep to the fader protection.
 - Diagnostics downloads redact the address, serial number, SNMP community, network settings,
   asset tag and MAC addresses.

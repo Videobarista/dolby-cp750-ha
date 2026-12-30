@@ -5,14 +5,27 @@ from __future__ import annotations
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from homeassistant.const import ATTR_ENTITY_ID, STATE_OFF, STATE_ON
+from homeassistant.components.media_player import MediaPlayerEntityFeature
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    ATTR_SUPPORTED_FEATURES,
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+)
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import ServiceNotSupported, ServiceValidationError
 
 from .conftest import setup_integration
 from .fakes import FakeCp750
 
 MEDIA_PLAYER = "media_player.dolby_cp750"
+ALL_PLAYER_FEATURES = (
+    MediaPlayerEntityFeature.VOLUME_SET
+    | MediaPlayerEntityFeature.VOLUME_MUTE
+    | MediaPlayerEntityFeature.VOLUME_STEP
+    | MediaPlayerEntityFeature.SELECT_SOURCE
+)
 
 pytestmark = pytest.mark.usefixtures("fake_agent")
 
@@ -29,6 +42,12 @@ async def loaded(
 async def _call(hass: HomeAssistant, domain: str, service: str, entity_id: str, **data) -> None:
     await hass.services.async_call(
         domain, service, {ATTR_ENTITY_ID: entity_id, **data}, blocking=True
+    )
+
+
+def _player_features(hass: HomeAssistant) -> MediaPlayerEntityFeature:
+    return MediaPlayerEntityFeature(
+        hass.states.get(MEDIA_PLAYER).attributes[ATTR_SUPPORTED_FEATURES]
     )
 
 
@@ -179,6 +198,9 @@ async def test_command_while_unit_is_off(
     attributes = hass.states.get(MEDIA_PLAYER).attributes
     assert "volume_level" not in attributes
     assert "source" not in attributes
+    # The controls stay listed while the unit is off, so commands are skipped
+    # quietly instead of being refused.
+    assert _player_features(hass) == ALL_PLAYER_FEATURES
 
     caplog.clear()
     await _call(hass, "media_player", "volume_mute", MEDIA_PLAYER, is_volume_muted=True)
@@ -191,3 +213,63 @@ async def test_command_while_unit_is_off(
         for record in caplog.records
         if record.name.startswith("custom_components.dolby_cp750") and record.levelname != "DEBUG"
     ]
+
+
+async def test_media_player_offers_only_known_controls(
+    hass: HomeAssistant, fake_unit: FakeCp750, loaded: MockConfigEntry
+) -> None:
+    """While the unit answers, each control of the player needs the value behind it."""
+    assert _player_features(hass) == ALL_PLAYER_FEATURES
+
+    # A mute state other than 0 or 1 is unknown, not "not muted".
+    fake_unit.set_value("cp750.sys.mute", "2")
+    # An input the integration does not know is not a source it can show.
+    fake_unit.set_value("cp750.sys.input_mode", "film")
+    await loaded.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    attributes = hass.states.get(MEDIA_PLAYER).attributes
+    assert "is_volume_muted" not in attributes
+    assert "source" not in attributes
+    assert _player_features(hass) == (
+        MediaPlayerEntityFeature.VOLUME_SET | MediaPlayerEntityFeature.VOLUME_STEP
+    )
+    assert hass.states.get("switch.dolby_cp750_mute").state == STATE_UNAVAILABLE
+    assert hass.states.get("select.dolby_cp750_input").state == STATE_UNAVAILABLE
+
+    fake_unit.received.clear()
+    with pytest.raises(ServiceNotSupported):
+        await _call(hass, "media_player", "volume_mute", MEDIA_PLAYER, is_volume_muted=True)
+    with pytest.raises(ServiceNotSupported):
+        await _call(hass, "media_player", "select_source", MEDIA_PLAYER, source="Analog")
+    # Controls without a value are skipped by Home Assistant: nothing is sent.
+    await _call(hass, "switch", "turn_on", "switch.dolby_cp750_mute")
+    await _call(hass, "select", "select_option", "select.dolby_cp750_input", option="analog")
+    assert [line for line in fake_unit.received if not line.endswith("?")] == []
+
+    # As soon as the unit reports real values, the controls are back.
+    fake_unit.set_value("cp750.sys.mute", "0")
+    fake_unit.set_value("cp750.sys.input_mode", "dig_1")
+    await loaded.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert _player_features(hass) == ALL_PLAYER_FEATURES
+    assert hass.states.get("switch.dolby_cp750_mute").state == STATE_OFF
+    assert hass.states.get("select.dolby_cp750_input").state == "dig_1"
+
+
+async def test_number_without_a_readable_value(
+    hass: HomeAssistant,
+    fake_unit: FakeCp750,
+    mock_config_entry: MockConfigEntry,
+    entity_registry_enabled_by_default: None,
+) -> None:
+    """A setting the unit reports outside its range is unavailable, not shown as a guess."""
+    fake_unit.set_value("cp750.sys.subwoofer_filter", "500")
+    await setup_integration(hass, mock_config_entry)
+    assert hass.states.get("number.dolby_cp750_subwoofer_filter").state == STATE_UNAVAILABLE
+
+    fake_unit.set_value("cp750.sys.subwoofer_filter", "80")
+    mock_config_entry.runtime_data._slow_due = 0
+    await mock_config_entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get("number.dolby_cp750_subwoofer_filter").state == "80"

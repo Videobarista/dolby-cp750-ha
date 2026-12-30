@@ -1,20 +1,21 @@
 # Dolby CP750 for Home Assistant
 
+<!-- ha-marketplace:exclude-start -->
 [![Release](https://img.shields.io/github/v/release/Videobarista/dolby-cp750-ha?display_name=tag)](https://github.com/Videobarista/dolby-cp750-ha/releases)
 [![Ruff](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/ruff.yml/badge.svg?branch=main)](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/ruff.yml)
 [![Hassfest](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/hassfest.yml/badge.svg?branch=main)](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/hassfest.yml)
-[![HACS validation](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/hacs.yml/badge.svg?branch=main)](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/hacs.yml)
+[![Marketplace validation](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/hacs.yml/badge.svg?branch=main)](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/hacs.yml)
 [![CodeQL](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/codeql.yml)
 [![Tests](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/tests.yml)
 [![Local only](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/local-only.yml/badge.svg?branch=main)](https://github.com/Videobarista/dolby-cp750-ha/actions/workflows/local-only.yml)
 [![IoT class](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FVideobarista%2Fdolby-cp750-ha%2Fmain%2Fcustom_components%2Fdolby_cp750%2Fmanifest.json&query=%24.iot_class&label=IoT%20class&color=41BDF5)](#local-only)
-[![HACS custom](https://img.shields.io/badge/HACS-custom-41BDF5.svg)](https://hacs.xyz/docs/faq/custom_repositories)
 [![Quality scale: Gold (aligned)](https://img.shields.io/badge/quality%20scale-gold%20(aligned)-ffd700.svg)](#quality-scale)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Videobarista&repository=dolby-cp750-ha&category=integration)
+[![Open in the Home Assistant Marketplace](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Videobarista&repository=dolby-cp750-ha&category=integration)
+<!-- ha-marketplace:exclude-end -->
 
-> **Note:** this is version 1.3.0, built from the Dolby documentation; it still has to be tested on a real CP750 (waiting for unit).
+> **Note:** this is version 1.4.0, built from the Dolby documentation; it still has to be tested on a real CP750 (waiting for unit).
 
 Control a **Dolby CP750** digital cinema processor from Home Assistant: fader, mute,
 input selection, decode modes and fader presets over the CP750's ASCII control
@@ -36,7 +37,7 @@ Everything stays on your own network: no cloud, no vendor software in between.
 
 | Entity | Type | Description |
 | --- | --- | --- |
-| *(device name)* | Media player | Fader as volume, mute, input as source. Shows **off** while the unit does not answer. |
+| *(device name)* | Media player | Fader as volume, mute, input as source. Shows **off** while the unit does not answer. Volume, mute and source controls are only offered while the unit reports their value. |
 | Fader | Number | 0.0 to 10.0 in steps of 0.1, the scale of the front panel (7.0 is reference level), up to the maximum set in the options |
 | Fader level | Sensor | The fader as output level in dB: 7.0 is 0 dB, 4.0 is −10 dB, 10.0 is +10 dB |
 | Mute | Switch | |
@@ -54,7 +55,7 @@ Disabled by default (enable them under the device when you need them):
 | Dolby Digital decode mode Digital 1–4 | Select (config) | Two-channel decode mode for Dolby Digital bitstreams |
 | Non-sync format | Select (config) | 60 Nonsync, 61, 70 Mono CS, 71 Mono C, 73 Pro Logic LCR, 74 Pro Logic without subwoofer, 75 Pro Logic with subwoofer |
 | Processing mode Digital 1–4, PCM processing mode | Select (config) | Minimum latency, mute or silent switch |
-| Dialnorm Digital 1–4 | Switch (config) | Dolby Digital dialogue normalization per input; unknown without a Dolby Digital signal |
+| Dialnorm Digital 1–4 | Switch (config) | Dolby Digital dialogue normalization per input; unavailable without a Dolby Digital signal |
 | Surround boost, Surround boost Analog | Switch (config) | |
 | Subwoofer filter | Number (config) | 50–100 Hz |
 | Fader preset *input* | Number (config) | Fader level an input starts at, per input |
@@ -97,6 +98,11 @@ The device shows the firmware version and serial number of the unit.
   become unavailable and one warning is logged.
 - **The CP750 does not push changes**, so a change made on the front panel shows up at the
   next poll.
+- **Unknown stays unknown.** A control (number, select, switch) is unavailable while the unit
+  reports no value it can show, such as `n_a` for dialnorm without a Dolby Digital signal or a
+  fader value outside 0–10.0, and sensors show unknown. Nothing is filled in by Home Assistant,
+  so no control starts from a guessed value, and the integration only sends what the unit
+  reported or what you asked for.
 
 ## Fader protection
 
@@ -128,7 +134,8 @@ parameter, `help` the command list. The integration refreshes its state after th
 
 Safeguards:
 
-- Only Home Assistant administrators may call the action (automations and scripts can too).
+- Only Home Assistant administrators can run the action: Home Assistant itself refuses it
+  for every other user. Automations and scripts can still use it.
 - A command is one line of at most 256 printable ASCII characters.
 - `cp750.sys.fader`, `cp750.ctrl.fader_delta` and the fader presets keep to the fader
   protection: the maximum level from the options and the ramp.
@@ -245,6 +252,9 @@ firmware, so the network around the unit is the real protection:
   integration uses one.
 - Only while the "Add integration" form opens, the integration looks for units on Home
   Assistant's own private network (TCP 61408, at most 512 addresses, never public ones).
+- Only Home Assistant administrators can run `dolby_cp750.send_command`, the action that
+  sends raw commands to the unit; Home Assistant refuses it for every other user. Automations
+  and scripts can still use it.
 
 Within the integration, everything the unit sends is treated as untrusted, for the case that
 something else on the network answers instead of the CP750:
@@ -258,20 +268,26 @@ something else on the network answers instead of the CP750:
 
 See [SECURITY.md](SECURITY.md) to report a vulnerability.
 
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
-### HACS (custom repository)
+### Home Assistant Marketplace
 
-1. Open HACS, open the menu (three dots) and choose **Custom repositories**.
-2. Add `https://github.com/Videobarista/dolby-cp750-ha` with category **Integration**.
-3. Install **Dolby CP750** and restart Home Assistant.
+Dolby CP750 is not in the Marketplace catalog yet, so you add it by its link:
 
-Or use the "Open in HACS" button above.
+1. Go to **Settings → Marketplace** and select **Add from link** (upper right).
+2. Enter `Videobarista/dolby-cp750-ha` and select **Add**. If you are asked for the type,
+   choose **Integration**.
+3. Open **Dolby CP750**, select **Install** and restart Home Assistant.
+
+Or use the "Open in the Home Assistant Marketplace" button above. Adding a repository by its
+link needs a GitHub connection in the Marketplace.
 
 ### Manual
 
 Copy `custom_components/dolby_cp750` to the `custom_components` folder of your Home
 Assistant configuration and restart.
+<!-- ha-marketplace:exclude-end -->
 
 ## Configuration
 
@@ -328,7 +344,8 @@ line ending again.
 | The unit is not in the list | It is in another network than Home Assistant, or it was off. Type its address. |
 | Everything shows unavailable, the player shows off | The unit is off or unreachable; it comes back by itself. Check **Connection** (diagnostic). |
 | A repair says a different CP750 answers | The address now leads to another unit (another serial number). Use **Reconfigure** to enter the right address. |
-| One entity stays unavailable | The firmware does not answer that parameter; see the warning in the log. Reload the entry after a firmware update. |
+| One entity stays unavailable | The firmware does not answer that parameter (see the warning in the log; reload the entry after a firmware update), or the setting does not apply right now, such as dialnorm without a Dolby Digital signal. |
+| The player has no volume, mute or source control | The unit reports a fader, mute or input value the integration cannot read. The control comes back with the next readable value. |
 | The fader does not go higher | The maximum fader level in the options. Increases above 1.0 go up in steps. |
 | SNMP entities are unavailable, controls work | SNMP stopped answering: check the community, UDP 161 and that SNMP is on in the CP750. |
 
@@ -344,16 +361,17 @@ The integration only talks to your CP750: TCP port 61408 and UDP port 161 at the
 configured and, while the "Add integration" form opens, the search on Home Assistant's own
 private network. It needs no internet, cloud account or vendor software, opens no ports and
 has no Python requirements. The **Local only** workflow checks this on every change with
-[`scripts/check_local_only.py`](scripts/check_local_only.py) (manifest, imports, listeners and
-hard-coded addresses), and the tests record every connection the integration tries to open.
+[`scripts/check_local_only.py`](scripts/check_local_only.py) (manifest, including the
+connectivity `network` that the Marketplace filters on, imports, listeners and hard-coded
+addresses), and the tests record every connection the integration tries to open.
 
 ## Removal
 
 1. Go to **Settings → Devices & services** and open **Dolby CP750**.
 2. Open the menu (three dots) next to the entry and choose **Delete**.
-3. To remove the files as well: in HACS, open **Dolby CP750** and choose **Remove**, or
-   delete `custom_components/dolby_cp750` for a manual installation. Restart Home Assistant
-   afterwards.
+3. To remove the files as well: go to **Settings → Marketplace**, open **Dolby CP750**, open
+   the menu (three dots) and choose **Uninstall**, or delete `custom_components/dolby_cp750`
+   for a manual installation. Restart Home Assistant afterwards.
 
 Nothing is changed on the CP750 itself.
 
@@ -366,6 +384,7 @@ self-assessment, not an official rating. The status per rule, with the reason fo
 exemption (for example discovery: the CP750 cannot announce itself), is recorded in
 [`quality_scale.yaml`](custom_components/dolby_cp750/quality_scale.yaml).
 
+<!-- ha-marketplace:exclude-start -->
 ## Development
 
 The tests use Home Assistant's own test package (`pytest-homeassistant`, on the same version
@@ -378,6 +397,7 @@ a few seconds. To run them locally (Python 3.14):
 pip install -r requirements_test.txt
 pytest --cov --cov-report=term-missing
 ```
+<!-- ha-marketplace:exclude-end -->
 
 ## Credits
 

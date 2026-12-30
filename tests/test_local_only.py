@@ -134,7 +134,10 @@ def test_static_check_catches_leaks(tmp_path: Path) -> None:
     shutil.copytree(ROOT / "custom_components" / DOMAIN, leaky)
     manifest = json.loads((leaky / "manifest.json").read_text(encoding="utf-8"))
     manifest.update(
-        iot_class="cloud_polling", requirements=["phonehome==1.0"], dependencies=["webhook"]
+        iot_class="cloud_polling",
+        connectivity=["network", "cloud"],
+        requirements=["phonehome==1.0"],
+        dependencies=["webhook"],
     )
     (leaky / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     (leaky / "telemetry.py").write_text(
@@ -166,6 +169,7 @@ def test_static_check_catches_leaks(tmp_path: Path) -> None:
     text = "\n".join(problems)
     for expected in (
         "iot_class",
+        "connectivity is ['network', 'cloud']",
         "phonehome",
         "depends on 'webhook'",
         "imports requests",

@@ -125,8 +125,17 @@ class Cp750Select(Cp750ProtocolEntity, SelectEntity):
         self.entity_description = description
 
     @property
+    def available(self) -> bool:
+        """Available only while the unit reports one of the options.
+
+        The unit reports values such as ``n_a`` when a setting does not apply
+        (for example no Dolby Digital signal); the control is unavailable then.
+        """
+        return super().available and self.current_option is not None
+
+    @property
     def current_option(self) -> str | None:
-        """Return the current value; states such as n_a show as unknown."""
+        """Return the current value; None for states such as n_a."""
         raw = self.raw_value
         if raw is None:
             return None

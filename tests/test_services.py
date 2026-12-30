@@ -140,26 +140,43 @@ async def test_send_command_admin_only(
     fake_unit: FakeCp750,
     mock_config_entry: MockConfigEntry,
     hass_admin_user: User,
-    hass_read_only_user: User,
 ) -> None:
-    """Administrators may send raw commands, other users may not."""
+    """Only administrators may send raw commands; other users never reach the unit.
+
+    The refused user is an ordinary one who may control every entity, so the
+    refusal comes from send_command being an admin action, not from missing
+    rights. Automations run without a user and may use it.
+    """
     await setup_integration(hass, mock_config_entry)
+    operator = await hass.auth.async_create_user("Operator", group_ids=["system-users"])
+    assert not operator.is_admin
 
-    response = await _send(
-        hass, mock_config_entry.entry_id, "cp750.sys.mute ?", Context(user_id=hass_admin_user.id)
+    # The same user may switch mute through its entity.
+    await hass.services.async_call(
+        "switch",
+        "turn_on",
+        {"entity_id": "switch.dolby_cp750_mute"},
+        blocking=True,
+        context=Context(user_id=operator.id),
     )
-    assert response == {"lines": ["cp750.sys.mute 0"]}
+    assert fake_unit.value("cp750.sys.mute") == "1"
 
+    fake_unit.received.clear()
     with pytest.raises(Unauthorized):
         await _send(
-            hass,
-            mock_config_entry.entry_id,
-            "cp750.sys.mute 1",
-            Context(user_id=hass_read_only_user.id),
+            hass, mock_config_entry.entry_id, "cp750.sys.mute 0", Context(user_id=operator.id)
         )
     with pytest.raises(UnknownUser):
-        await _send(hass, mock_config_entry.entry_id, "cp750.sys.mute 1", Context(user_id="nobody"))
-    assert fake_unit.value("cp750.sys.mute") == "0"
+        await _send(hass, mock_config_entry.entry_id, "cp750.sys.mute 0", Context(user_id="nobody"))
+    assert fake_unit.received == []
+    assert fake_unit.value("cp750.sys.mute") == "1"
+
+    response = await _send(
+        hass, mock_config_entry.entry_id, "cp750.sys.mute 0", Context(user_id=hass_admin_user.id)
+    )
+    assert response == {"lines": ["cp750.sys.mute 0"]}
+    response = await _send(hass, mock_config_entry.entry_id, "cp750.sys.mute ?")
+    assert response == {"lines": ["cp750.sys.mute 0"]}
 
 
 async def test_send_command_fader_is_ramped(

@@ -4,8 +4,9 @@ Runs with the Python standard library only (no installs), on Python 3.10+.
 It reads the integration's manifest and source code and fails when it finds
 anything that could send data elsewhere:
 
-1. Manifest: the IoT class is local, no cloud or webhook dependencies, and no
-   Python requirements other than the ones explicitly allowed below.
+1. Manifest: the IoT class is local, the connectivity is exactly the local
+   network, no cloud or webhook dependencies, and no Python requirements
+   other than the ones explicitly allowed below.
 2. No listeners: nothing opens a server, webhook or HTTP view, and the only
    UDP socket is the SNMP client's, which is connected to the unit
    (remote_addr) and so only receives datagrams from that address.
@@ -49,6 +50,9 @@ SESSION_FILES: set[str] = set()
 CLIENT_NAMES = {"client"}
 # Python requirements that are allowed (none: standard library only).
 ALLOWED_REQUIREMENTS: set[str] = set()
+# The manifest's connectivity, which the Marketplace shows and filters on: the
+# CP750 is reached over the local network only (TCP control port and SNMP).
+EXPECTED_CONNECTIVITY = ["network"]
 # Literal addresses that are allowed in the code: the CP750 factory address in Dolby's
 # private cinema network (installation manual), only a suggestion in the form.
 ALLOWED_ADDRESSES = {"192.168.1.136"}
@@ -133,12 +137,17 @@ def _call_name(node: ast.Call) -> tuple[str, str]:
 
 
 def check_manifest(integration: Path) -> list[str]:
-    """Check the manifest for cloud use and extra requirements."""
+    """Check the manifest for cloud use, the connectivity and extra requirements."""
     manifest = json.loads((integration / "manifest.json").read_text(encoding="utf-8"))
     problems = []
     iot_class = str(manifest.get("iot_class", ""))
     if not iot_class.startswith("local_"):
         problems.append(f"manifest.json: iot_class is {iot_class!r}, not local_*")
+    connectivity = manifest.get("connectivity")
+    if connectivity != EXPECTED_CONNECTIVITY:
+        problems.append(
+            f"manifest.json: connectivity is {connectivity!r}, not {EXPECTED_CONNECTIVITY!r}"
+        )
     dependencies = set(manifest.get("dependencies", [])) | set(
         manifest.get("after_dependencies", [])
     )
@@ -232,7 +241,10 @@ def main(argv: list[str]) -> int:
         for problem in problems:
             print(f"  FAIL {problem}")
         return 1
-    print("  OK   manifest: local IoT class, no cloud or webhook, no extra requirements")
+    print(
+        f"  OK   manifest: local IoT class, connectivity {EXPECTED_CONNECTIVITY[0]},"
+        " no cloud or webhook, no extra requirements"
+    )
     print("  OK   no listeners, webhooks or HTTP views; UDP only connected to the unit")
     print("  OK   no HTTP clients: plain TCP and SNMP to the CP750 only")
     print(f"  OK   connections only from {', '.join(sorted(CONNECTION_FILES))}")

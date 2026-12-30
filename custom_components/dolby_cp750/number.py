@@ -160,6 +160,15 @@ class Cp750Number(Cp750ProtocolEntity, NumberEntity):
         return maximum
 
     @property
+    def available(self) -> bool:
+        """Available only while the unit reports a value this number can show.
+
+        Without a known value a slider would sit at a made-up position, so the
+        control stays unavailable until the unit reports one.
+        """
+        return super().available and self.native_value is not None
+
+    @property
     def native_value(self) -> float | None:
         """Return the value in display units."""
         raw = self.raw_value

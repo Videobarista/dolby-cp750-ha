@@ -8,7 +8,9 @@ rules:
   # Bronze
   action-setup:
     status: done
-    comment: The send_command action is registered in async_setup.
+    comment: >-
+      The send_command action is registered in async_setup, as an admin action:
+      Home Assistant refuses it for users who are not administrators.
   appropriate-polling:
     status: done
     comment: >-
@@ -65,7 +67,9 @@ rules:
     status: done
     comment: >-
       Controls and sensors are unavailable while the unit does not answer; the media
-      player shows off. SNMP entities are unavailable while SNMP does not answer.
+      player shows off. SNMP entities are unavailable while SNMP does not answer. A
+      control is also unavailable while the unit reports no value it can show (such
+      as n_a), and the media player only offers the controls whose value is known.
   integration-owner: done
   log-when-unavailable:
     status: done

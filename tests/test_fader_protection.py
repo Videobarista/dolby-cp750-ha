@@ -14,10 +14,17 @@ from custom_components.dolby_cp750.const import (
     CONF_MAX_FADER,
     DOMAIN,
 )
+from homeassistant.components.media_player import MediaPlayerEntityFeature
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import ATTR_ENTITY_ID, STATE_OFF, STATE_ON
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    ATTR_SUPPORTED_FEATURES,
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+)
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceNotSupported
 
 from .conftest import ENTRY_DATA, setup_integration
 from .fakes import SERIAL, FakeCp750, _range
@@ -247,26 +254,76 @@ async def test_extra_settings(
 
 @pytest.mark.usefixtures("entity_registry_enabled_by_default")
 async def test_dialnorm_without_dolby_digital(hass: HomeAssistant, fake_unit: FakeCp750) -> None:
-    """Dialnorm reports n_a without a Dolby Digital signal; that shows as unknown."""
+    """Dialnorm reports n_a without a Dolby Digital signal; the switch is unavailable then."""
     fake_unit.set_value("cp750.sys.dolby_digital_dialnorm_2", "n_a")
     await setup_integration(hass, _entry())
 
-    assert hass.states.get("switch.dolby_cp750_dialnorm_digital_2").state == "unknown"
+    assert hass.states.get("switch.dolby_cp750_dialnorm_digital_2").state == STATE_UNAVAILABLE
 
 
-@pytest.mark.parametrize("reported", ["-50", "250", "loud", "9" * 5000])
+UNUSABLE_FADER_VALUES = ["-50", "250", "loud", "9" * 5000]
+
+
+@pytest.mark.parametrize("reported", UNUSABLE_FADER_VALUES)
 async def test_unusable_fader_value_from_unit(
     hass: HomeAssistant, fake_unit: FakeCp750, mock_config_entry: MockConfigEntry, reported: str
 ) -> None:
-    """A fader value outside 0-100 is shown as unknown and never used as ramp start."""
+    """A fader value outside 0-100 is not shown, and the fader controls are switched off.
+
+    The Fader number is unavailable, the dB sensor unknown and the media player
+    offers no volume controls, so Home Assistant refuses them before anything
+    reaches the unit. A fader command of send_command reads the fader fresh and
+    refuses too: an unusable value is never used as the start of a ramp.
+    """
     await setup_integration(hass, mock_config_entry)
     fake_unit.params["cp750.sys.fader"] = (reported, _range(0, 100))
     await mock_config_entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
 
-    assert hass.states.get(FADER).state == "unknown"
+    assert hass.states.get(FADER).state == STATE_UNAVAILABLE
     assert hass.states.get(FADER_LEVEL).state == "unknown"
-    assert "volume_level" not in hass.states.get(MEDIA_PLAYER).attributes
+    player = hass.states.get(MEDIA_PLAYER)
+    assert player.state == STATE_ON
+    assert "volume_level" not in player.attributes
+    features = MediaPlayerEntityFeature(player.attributes[ATTR_SUPPORTED_FEATURES])
+    assert not features & (
+        MediaPlayerEntityFeature.VOLUME_SET | MediaPlayerEntityFeature.VOLUME_STEP
+    )
+    # Mute and input are known, so those controls stay.
+    assert features & MediaPlayerEntityFeature.VOLUME_MUTE
+    assert features & MediaPlayerEntityFeature.SELECT_SOURCE
+
+    fake_unit.received.clear()
+    for service, data in (("volume_set", {"volume_level": 0.9}), ("volume_up", {})):
+        with pytest.raises(ServiceNotSupported):
+            await _call(hass, "media_player", service, MEDIA_PLAYER, **data)
+    with pytest.raises(HomeAssistantError) as raised:
+        await hass.services.async_call(
+            DOMAIN,
+            "send_command",
+            {
+                "config_entry_id": mock_config_entry.entry_id,
+                "command": "cp750.ctrl.fader_delta 5",
+            },
+            blocking=True,
+            return_response=True,
+        )
+    assert raised.value.translation_key == "fader_unknown"
+    assert _fader_writes(fake_unit) == []
+
+
+@pytest.mark.parametrize("reported", UNUSABLE_FADER_VALUES)
+async def test_fader_is_read_fresh_before_a_ramp(
+    hass: HomeAssistant, fake_unit: FakeCp750, mock_config_entry: MockConfigEntry, reported: str
+) -> None:
+    """A ramp starts from the fader the unit reports now, not from the last poll.
+
+    The last poll showed a normal fader, but the unit now reports a value that
+    cannot be used: the command is refused and the fader is not moved.
+    """
+    await setup_integration(hass, mock_config_entry)
+    assert hass.states.get(FADER).state == "7.0"
+    fake_unit.params["cp750.sys.fader"] = (reported, _range(0, 100))
 
     fake_unit.received.clear()
     for service, data in (("volume_set", {"volume_level": 0.9}), ("volume_up", {})):
