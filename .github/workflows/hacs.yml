@@ -1,4 +1,4 @@
-name: HACS
+name: Marketplace
 
 on:
   push:
@@ -13,13 +13,35 @@ permissions:
 
 jobs:
   hacs:
-    name: HACS validation
+    name: Marketplace validation
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: hacs/action@main
-        with:
-          category: integration
+      # The Home Assistant Marketplace catalog validates repositories with the
+      # hacs/action image. This runs that image directly instead of through the
+      # action, so warnings fail the job as well: the action itself only fails
+      # on failed checks, while the review of a catalog submission also looks
+      # at its warnings (for example a missing category). The image validates
+      # the repository through the GitHub API, so no checkout is needed. The
+      # token is the job's own read-only token, handed over by name so it never
+      # appears in the command line or the log.
+      # Deliberately not pinned to a digest: the validation must follow the
+      # current catalog rules, and the job only has read access.
+      - name: Run Marketplace validation
+        env:
+          INPUT_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          docker run --rm \
+            -e INPUT_CATEGORY=integration \
+            -e INPUT_GITHUB_TOKEN \
+            -e GITHUB_ACTIONS \
+            -e GITHUB_ACTOR \
+            -e GITHUB_REPOSITORY \
+            -e GITHUB_EVENT_PATH=/github/workflow/event.json \
+            -v "$GITHUB_EVENT_PATH:/github/workflow/event.json:ro" \
+            ghcr.io/hacs/action:main 2>&1 | tee "$RUNNER_TEMP/hacs.log"
+          if grep -qiE '^::warning::' "$RUNNER_TEMP/hacs.log"; then
+            echo "::error title=Marketplace::Marketplace validation reported warnings; see the lines marked warning above."
+            exit 1
+          fi
